@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Crédito Ágil</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../css/app.css">
+</head>
+<body data-base="../">
+<div class="app">
+  <aside class="sidebar" id="sidebar"></aside>
+  <main class="main">
+    <header class="topbar" id="topbar"></header>
+    <div class="content">
+      <div class="pagina-cab"><h2>Mi resumen</h2><p>Controla tus préstamos, cuotas y solicitudes en un solo lugar.</p></div>
+      <div id="banner"></div>
+      <div id="alerta-identidad"></div>
+      <div id="alerta-cuota"></div>
+      <div class="resumen">
+        <section class="card perfil-card" id="card-perfil" aria-label="Mi perfil"></section>
+        <section class="hero-deuda" id="card-prestamo" aria-label="Deuda actual"></section>
+      </div>
+      <div class="kpis" id="kpis"><div class="loading">Cargando tu resumen…</div></div>
+      <div class="split">
+        <div class="stack">
+          <section class="card">
+            <div class="card-head">
+              <div><h2>Solicitudes recientes</h2><p>Consulta el avance de tus propias solicitudes</p></div>
+              <a class="btn btn-primary btn-sm" href="nueva-solicitud.html"><i data-lucide="plus"></i>Nueva solicitud</a>
+            </div>
+            <div id="lista-solicitudes"></div>
+          </section>
+        </div>
+        <div class="stack">
+        <section class="card" id="card-notif" aria-labelledby="t-notif">
+          <div class="card-head"><div><h2 id="t-notif">Notificaciones</h2><p>Novedades de tus solicitudes y pagos</p></div></div>
+          <div id="lista-notif"><div class="loading">Cargando…</div></div>
+        </section>
+        <section class="card">
+          <div class="card-head"><h2>Accesos rápidos</h2></div>
+          <a class="list-item" href="simulador.html"><span class="ico-box"><i data-lucide="calculator"></i></span><span class="grow"><strong>Simulador</strong><small>Calcula cuotas y total a pagar</small></span><i data-lucide="chevron-right"></i></a>
+          <a class="list-item" href="nueva-solicitud.html"><span class="ico-box"><i data-lucide="file-plus-2"></i></span><span class="grow"><strong>Nueva solicitud</strong><small>Simula y solicita un préstamo</small></span><i data-lucide="chevron-right"></i></a>
+          <a class="list-item" href="seguimiento.html"><span class="ico-box"><i data-lucide="git-commit-horizontal"></i></span><span class="grow"><strong>Seguimiento</strong><small>Revisa el estado y los comentarios</small></span><i data-lucide="chevron-right"></i></a>
+          <a class="list-item" href="prestamo.html"><span class="ico-box"><i data-lucide="credit-card"></i></span><span class="grow"><strong>Pagos</strong><small>Consulta cuotas y comprobantes</small></span><i data-lucide="chevron-right"></i></a>
+          <a class="list-item" href="perfil.html"><span class="ico-box"><i data-lucide="user-round"></i></span><span class="grow"><strong>Mi perfil</strong><small>Actualiza tus datos personales</small></span><i data-lucide="chevron-right"></i></a>
+        </section>
+        </div>
+      </div>
+    </div>
+  </main>
+</div>
+
+<a class="fab" href="simulador.html" aria-label="Abrir simulador" title="Simulador"><i data-lucide="calculator"></i></a>
+
+<script src="https://unpkg.com/lucide@latest/dist/umd/lucide.min.js"></script>
+<script src="../js/config.js"></script>
+<script src="../js/api.js"></script>
+<script src="../js/ui.js"></script>
+<script>
+const usuario = iniciarPagina({ rol: 'ROLE_CLIENTE', activo: 'inicio', titulo: 'Mi resumen', saludo: true });
+const EN_PROCESO = ['PENDIENTE', 'EN_EVALUACION', 'OBSERVADA', 'RECOMENDADA', 'NO_RECOMENDADA', 'APROBADA'];
+
+/** Estado de la identidad (DNI): avisa si todavía no está verificada. */
+async function pintarIdentidad() {
+  try {
+    const v = await api('/api/clientes/me/verificaciones');
+    const id = v.identidad;
+    if (id && id.estado === 'VERIFICADO' && !id.modoPrueba) return;   // verificada de verdad: no se muestra nada
+    const [texto, clase] = !id ? ['Tu identidad (DNI) aún no se verificó.', 'alert-warn']
+      : id.estado === 'VERIFICADO' ? [`Tu identidad figura como verificada en modo PRUEBA (${id.proveedor}); no tiene validez real.`, 'alert-info']
+      : id.estado === 'RECHAZADO' ? [id.mensajeCliente, 'alert-danger']
+      : [id.mensajeCliente, 'alert-warn'];
+    document.getElementById('alerta-identidad').innerHTML = `<div class="alert ${clase}" style="margin-bottom:16px">${icono('id-card')}<span>${esc(texto)}
+      ${id && id.estado === 'VERIFICADO' ? '' : ' La verificación de identidad es requisito para el desembolso. <a href="perfil.html">Verificar ahora</a>'}</span></div>`;
+    iconos();
+  } catch (err) { /* el aviso es informativo: si falla, el panel sigue funcionando */ }
+}
+
+async function cargar() {
+  pintarIdentidad();
+  try {
+    const [solicitudes, prestamos] = await Promise.all([api('/api/solicitudes'), api('/api/prestamos')]);
+    const vigente = prestamos.find(p => p.estado === 'VIGENTE');
+    const prestamo = vigente ? await api('/api/prestamos/' + vigente.id) : null;
+    pintar(solicitudes, prestamo);
+  } catch (err) {
+    mostrarError('#kpis', err);
+  }
+}
+
+function pintar(solicitudes, p) {
+  const enProceso = solicitudes.filter(s => EN_PROCESO.includes(s.estado)).length;
+  const vencidas = p ? p.cuotas.filter(c => c.estado !== 'PAGADA' && diasHasta(c.fechaVencimiento) < 0).length : 0;
+  const dias = p ? diasHasta(p.proximaCuotaFecha) : null;
+  document.getElementById('kpis').innerHTML = `
+    <div class="kpi"><div class="kpi-label">Solicitudes</div><div class="kpi-icon tint-teal">${icono('files')}</div>
+      <div class="kpi-value">${solicitudes.length}</div><div class="kpi-hint txt-teal">${enProceso} en proceso</div></div>
+    <div class="kpi"><div class="kpi-label">Préstamo vigente</div><div class="kpi-icon tint-teal">${icono('landmark')}</div>
+      <div class="kpi-value">${p ? soles(p.montoAprobado) : '—'}</div><div class="kpi-hint txt-teal">${p ? esc(p.codigo) : 'Sin préstamo activo'}</div></div>
+    <div class="kpi"><div class="kpi-label">Próxima cuota</div><div class="kpi-icon tint-amber">${icono('calendar')}</div>
+      <div class="kpi-value">${p && p.proximaCuotaMonto ? soles(p.proximaCuotaMonto) : '—'}</div>
+      <div class="kpi-hint txt-amber">${p && p.proximaCuotaFecha ? 'Vence ' + fecha(p.proximaCuotaFecha) : 'Sin cuotas pendientes'}</div></div>
+    <div class="kpi"><div class="kpi-label">Estado de cuenta</div><div class="kpi-icon tint-green">${icono('circle-check')}</div>
+      <div class="kpi-value">${p ? p.cuotasPagadas + ' de ' + p.plazoMeses : '—'}</div>
+      <div class="kpi-hint ${vencidas ? 'txt-red' : 'txt-green'}">${vencidas ? vencidas + ' cuota(s) vencida(s)' : 'Al día, sin cuotas vencidas'}</div></div>`;
+
+  if (dias !== null && dias <= 7) {
+    document.getElementById('alerta-cuota').innerHTML = dias < 0
+      ? `<div class="alert alert-danger">${icono('circle-alert')}<span class="grow">Tienes una cuota vencida. Págala desde la web con la pasarela simulada.</span><a href="prestamo.html">Pagar ahora</a></div>`
+      : `<div class="alert alert-warn">${icono('triangle-alert')}<span class="grow">Tu próxima cuota vence en ${dias} día(s). Puedes pagarla desde la web con la pasarela simulada.</span><a href="prestamo.html">Ver cuota</a></div>`;
+  }
+
+  pintarPerfil(p);
+  pintarBanner(solicitudes, p, dias, vencidas);
+  const hero = document.getElementById('card-prestamo');
+  if (!p) {
+    hero.innerHTML = `<span class="etiqueta">Deuda actual</span>
+      <div class="hero-monto">S/ 0.00<small>sin préstamo activo</small></div>
+      <p style="opacity:.85;max-width:46ch">Cuando una solicitud sea aprobada y desembolsada, verás aquí tu saldo, tu avance y tus cuotas.</p>
+      <div class="acciones"><a class="btn btn-claro" href="nueva-solicitud.html">${icono('file-plus-2')}Solicitar un préstamo</a>
+      <a class="btn btn-borde" href="simulador.html">${icono('calculator')}Simular cuotas</a></div>`;
+  } else {
+    const pct = Math.round(p.cuotasPagadas * 100 / p.plazoMeses);
+    hero.innerHTML = `<span class="etiqueta">Deuda actual</span>
+      <div class="hero-fila">
+        <div class="hero-monto">${soles(p.saldoPendiente)}<small>de ${soles(p.montoAprobado)} desembolsados</small></div>
+        <div class="hero-stats">
+          <div class="hero-stat"><small>Pagado</small><strong>${pct}%</strong></div>
+          <div class="hero-stat"><small>Cuotas restantes</small><strong>${p.plazoMeses - p.cuotasPagadas}</strong></div>
+          <div class="hero-stat"><small>Cuota mensual</small><strong>${p.proximaCuotaMonto ? soles(p.proximaCuotaMonto) : '—'}</strong></div>
+          <div class="hero-stat"><small>TEA</small><strong>${p.tea}%</strong></div>
+        </div>
+      </div>
+      <div class="barra" role="progressbar" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100" aria-label="Avance de pago"><span style="width:${pct}%"></span></div>
+      <div class="acciones">
+        <a class="btn btn-claro" href="prestamo.html">${icono('credit-card')}Pagar cuota</a>
+        <a class="btn btn-borde" href="prestamo.html#cronograma">${icono('calendar-days')}Ver cronograma</a>
+      </div>`;
+  }
+
+  const lista = document.getElementById('lista-solicitudes');
+  lista.innerHTML = solicitudes.length
+    ? solicitudes.slice(0, 4).map(s => `
+        <div class="list-item">
+          <span class="ico-box">${icono('file-text')}</span>
+          <span class="grow"><strong>${esc(s.codigo)} · ${soles(s.monto)}</strong>
+            <small>${esc(s.motivo)} · Registrada el ${fecha(s.fechaSolicitud)}</small></span>
+          ${badge(s.estado)}
+          <a href="seguimiento.html?id=${s.id}">Seguimiento</a>
+        </div>`).join('')
+    : vacio('file-plus-2', 'Todavía no tienes solicitudes', 'Simula tu cuota y envía tu primera solicitud en minutos.');
+  iconos();
+}
+
+function pintarPerfil(p) {
+  const nombre = usuario.nombres + ' ' + usuario.apellidos;
+  const dias = p ? diasHasta(p.proximaCuotaFecha) : null;
+  document.getElementById('card-perfil').innerHTML = `
+    <div class="avatar-xl" aria-hidden="true">${esc(iniciales(nombre))}</div>
+    <h3>${esc(nombre)}</h3>
+    <div class="handle">${esc(usuario.email || 'Cliente')}</div>
+    <div class="caja-dato"><small>TEA actual</small><strong>${p ? p.tea + '%' : '28.5% referencial'}</strong><em>${p ? 'De tu préstamo vigente' : 'Tasa base del producto'}</em></div>
+    <div class="caja-dato"><small>Próxima cuota</small><strong>${p && p.proximaCuotaFecha ? fecha(p.proximaCuotaFecha) : 'Sin pendientes'}</strong>
+      <em>${dias === null ? 'Aún no tienes cuotas' : dias < 0 ? 'Vencida hace ' + Math.abs(dias) + ' día(s)' : dias === 0 ? 'Vence hoy' : 'Faltan ' + dias + ' día(s)'}</em></div>`;
+}
+
+function pintarBanner(solicitudes, p, dias, vencidas) {
+  const obs = solicitudes.find(s => s.estado === 'OBSERVADA');
+  let clase = '', ic = 'sparkles', texto = 'Simula tu cuota y envía tu primera solicitud en minutos.';
+  if (vencidas) { clase = 'peligro'; ic = 'circle-alert'; texto = 'Tienes cuotas vencidas: págalas para evitar recargos.'; }
+  else if (dias !== null && dias <= 7) { clase = 'alerta'; ic = 'calendar-clock'; texto = `Tu próxima cuota vence en ${dias} día(s).`; }
+  else if (obs) { clase = 'alerta'; ic = 'message-square-warning'; texto = `La solicitud ${obs.codigo} tiene observaciones por atender.`; }
+  else if (p) { ic = 'circle-check'; texto = 'Tu préstamo está al día. ¡Sigue así!'; }
+  document.getElementById('banner').innerHTML = `<div class="banner ${clase}"><span class="ico-box">${icono(ic)}</span><div><small>Atención de cuenta</small><span class="t">${esc(texto)}</span></div></div>`;
+}
+
+function pintarNotificaciones(lista) {
+  const el = document.getElementById('lista-notif');
+  el.innerHTML = lista.length
+    ? lista.slice(0, 5).map(x => `<a class="list-item" href="${esc(x.enlace)}"><span class="ico-box">${icono(x.icono)}</span>
+        <span class="grow"><strong>${esc(x.titulo)}</strong><small>${esc(x.texto)}</small></span></a>`).join('')
+    : vacio('bell', 'Sin novedades', 'Aquí verás los cambios de estado y los vencimientos de cuotas.');
+  iconos();
+}
+if (Notificaciones.lista.length) pintarNotificaciones(Notificaciones.lista);
+document.addEventListener('notificaciones', ev => pintarNotificaciones(ev.detail));
+if (usuario) cargar();
+</script>
+</body>
+</html>

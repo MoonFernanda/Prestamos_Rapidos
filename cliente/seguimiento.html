@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Crédito Ágil</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../css/app.css">
+</head>
+<body data-base="../">
+<div class="app">
+  <aside class="sidebar" id="sidebar"></aside>
+  <main class="main">
+    <header class="topbar" id="topbar"></header>
+    <div class="content">
+      <div class="row between">
+        <div class="row">
+          <label class="label" for="sel">Solicitud</label>
+          <select class="input" id="sel" style="width:auto;min-width:260px"></select>
+        </div>
+        <span id="badge-estado"></span>
+      </div>
+      <div id="vista"><div class="loading">Cargando…</div></div>
+    </div>
+  </main>
+</div>
+
+<script src="https://unpkg.com/lucide@latest/dist/umd/lucide.min.js"></script>
+<script src="../js/config.js"></script>
+<script src="../js/api.js"></script>
+<script src="../js/ui.js"></script>
+<script>
+const usuario = iniciarPagina({ rol: 'ROLE_CLIENTE', activo: 'seguimiento', titulo: 'Seguimiento de solicitud', subtitulo: 'Detalle visible únicamente para la persona titular' });
+
+const MENSAJES = {
+  PENDIENTE: ['info', 'clock', 'Tu solicitud fue registrada. Un analista de crédito iniciará la evaluación.'],
+  EN_EVALUACION: ['info', 'search', 'Un analista está evaluando tu solicitud con la información crediticia (simulada) de SBS y Buró.'],
+  OBSERVADA: ['warn', 'message-square-warning', 'El analista registró observaciones. Revisa los comentarios de esta página.'],
+  RECOMENDADA: ['success', 'circle-check', 'Tu solicitud fue recomendada. Ahora espera la decisión final del comité. No necesitas realizar ninguna acción.'],
+  NO_RECOMENDADA: ['warn', 'circle-alert', 'El analista no recomendó tu solicitud. El comité de crédito revisará el caso.'],
+  APROBADA: ['success', 'party-popper', 'Tu solicitud fue aprobada. El desembolso se procesará en breve.'],
+  RECHAZADA: ['danger', 'circle-x', 'Tu solicitud fue rechazada. Revisa la justificación del comité.'],
+  DESEMBOLSADA: ['success', 'banknote', 'El préstamo fue desembolsado. Revisa tu cronograma en Préstamo y pagos.']
+};
+/** Etapas visibles para el cliente. La decisión automática (monto ≤ S/ 500 con sueldo suficiente, o riesgo alto) salta al analista y al comité. */
+function pasos(s, d, politica) {
+  const auto = esDecisionAutomatica(d.decision);
+  const nivel = politica ? nivelAprobacion(politica, s.monto) : 'COMITE';
+  const decisor = nivel === 'GERENCIA' ? 'Decisión de Gerencia' : 'Decisión del comité';
+  const et = [
+    { nombre: 'Solicitud recibida', cuando: fechaHora(s.fechaSolicitud) },
+    { nombre: 'Evaluación automática', cuando: '' },
+    { nombre: 'Revisión del analista', cuando: '' },
+    { nombre: auto ? 'Decisión automática' : decisor, cuando: '' },
+    { nombre: 'Desembolso', cuando: '' }
+  ];
+  const marcar = (indices, estado, cuando) => indices.forEach(i => { et[i].estado = estado; if (cuando) et[i].cuando = cuando; });
+  const ahora = fechaHora(s.fechaActualizacion);
+  marcar([0], 'hecho');
+  switch (s.estado) {
+    case 'PENDIENTE': marcar([1], 'actual', 'En curso'); break;
+    case 'EN_EVALUACION': marcar([1], 'hecho'); marcar([2], 'actual', 'En curso'); break;
+    case 'OBSERVADA': marcar([1], 'hecho'); marcar([2], 'alerta', 'Con observaciones'); break;
+    case 'RECOMENDADA': case 'NO_RECOMENDADA': marcar([1, 2], 'hecho'); marcar([3], 'actual', 'En curso'); break;
+    case 'APROBADA':
+      marcar([1], 'hecho');
+      if (auto) { marcar([2], 'omitido', 'Omitido'); marcar([3], 'hecho', ahora); } else { marcar([2, 3], 'hecho'); }
+      marcar([4], 'actual', 'Por desembolsar'); break;
+    case 'RECHAZADA':
+      if (auto) { marcar([1], 'error', ahora); marcar([2], 'omitido', 'Omitido'); marcar([3], 'error', 'Rechazo automático'); }
+      else { marcar([1, 2], 'hecho'); marcar([3], 'error', ahora); }
+      break;
+    case 'DESEMBOLSADA':
+      marcar([1], 'hecho');
+      if (auto) marcar([2], 'omitido', 'Omitido'); else marcar([2], 'hecho');
+      marcar([3, 4], 'hecho', ahora); break;
+  }
+  return '<div class="steps">' + et.map((e, i) => {
+    const estado = e.estado || 'pendiente';
+    const marca = estado === 'hecho' ? icono('check') : estado === 'error' ? icono('x') : estado === 'omitido' ? icono('minus') : estado === 'alerta' ? icono('message-square-warning') : i + 1;
+    const clase = { hecho: 'hecho', actual: 'actual', error: 'error', omitido: 'omitido', alerta: 'alerta', pendiente: '' }[estado];
+    return `<div class="step ${clase}" ${estado === 'actual' ? 'aria-current="step"' : ''}><div class="dot">${marca}</div><strong>${esc(e.nombre)}</strong><small>${esc(e.cuando || 'Pendiente')}</small></div>`;
+  }).join('') + '</div>';
+}
+
+async function mostrar(id) {
+  const vista = document.getElementById('vista');
+  vista.innerHTML = '<div class="loading">Cargando…</div>';
+  try {
+    const [d, politica] = await Promise.all([api('/api/solicitudes/' + id), politicaCredito().catch(() => null)]);
+    const s = d.solicitud;
+    const [tipo, ic, texto] = MENSAJES[s.estado];
+    document.getElementById('badge-estado').innerHTML = badge(s.estado);
+    const comentarios = [
+      ...d.analisis.map(a => ({ autor: 'Analista · ' + a.analista, fecha: a.fecha, texto: a.observaciones, extra: a.recomendacion.replace('_', ' ') })),
+      ...(d.decision ? [{ autor: (esDecisionAutomatica(d.decision) ? 'Decisión automática · ' : 'Comité de crédito · ') + d.decision.aprobador, fecha: d.decision.fecha, texto: d.decision.justificacion, extra: d.decision.decision }] : [])
+    ].sort((a, b) => new Date(a.fecha) - new Date(b.fecha));
+
+    const hayRechazo = (d.documentos || []).some(x => x.estado === 'RECHAZADO')
+      && d.accionesPermitidas.includes('REEMPLAZAR_DOCUMENTO');
+    vista.innerHTML = `
+      ${params().get('nueva') ? `<div class="alert alert-success" style="margin-bottom:16px">${icono('circle-check')}<span>Solicitud ${esc(s.codigo)} enviada correctamente.</span></div>` : ''}
+      ${esDecisionAutomatica(d.decision) ? `<div class="alert ${d.decision.decision === 'APROBADA' ? 'alert-success' : 'alert-danger'}" style="margin-bottom:16px">${icono('bot')}<span><strong>${d.decision.decision === 'APROBADA' ? 'Aprobación automática' : 'Rechazo automático'}.</strong> ${esc(d.decision.justificacion)}</span></div>` : ''}
+      <section class="card" style="margin-bottom:20px">
+        <div class="card-head">
+          <div><h2>Avance de la evaluación</h2><p>Última actualización: ${fechaHora(s.fechaActualizacion)}</p></div>
+          <span class="txt-muted" style="font-size:13px">${esc(s.codigo)}</span>
+        </div>
+        ${pasos(s, d, politica)}
+      </section>
+      <div class="alert alert-${tipo}" style="margin-bottom:20px">${icono(ic)}<span class="grow">${esc(texto)}</span>
+        ${s.estado === 'DESEMBOLSADA' && d.prestamo ? `<a href="prestamo.html?id=${d.prestamo.id}">Ver préstamo</a>` : ''}</div>
+      <div class="split">
+        <div class="stack">
+          <section class="card">
+            <div class="card-head"><div><h2>Resumen de la solicitud</h2><p>Datos registrados el ${fecha(s.fechaSolicitud)}</p></div></div>
+            <div class="facts">
+              <div class="fact"><small>Monto solicitado</small><strong>${soles(s.monto)}</strong></div>
+              <div class="fact"><small>Plazo</small><strong>${s.plazoMeses} meses</strong></div>
+              <div class="fact"><small>Cuota estimada</small><strong>${soles(s.cuotaEstimada)}</strong></div>
+              <div class="fact"><small>TEA</small><strong>${s.tea}%</strong></div>
+              <div class="fact"><small>Ingreso declarado</small><strong>${soles(s.ingresoDeclarado)}</strong></div>
+            </div>
+            <div class="fact" style="margin-top:14px"><small>Motivo</small><strong>${esc(s.motivo)}</strong></div>
+          </section>
+          <section class="card">
+            <div class="card-head">
+              <div><h2>Documentos de sustento</h2><p>Boleta de pago (ingreso) y recibo de luz (domicilio) de esta solicitud</p></div>
+            </div>
+            ${hayRechazo ? `<div class="alert alert-warn" style="margin-bottom:12px">${icono('file-warning')}<span>El analista rechazó un documento. Lee el motivo y sube un archivo corregido.</span></div>` : ''}
+            <div id="documentos"></div>
+          </section>
+        </div>
+        <section class="card">
+          <div class="card-head"><div><h2>Comentarios</h2><p>Mensajes del analista y del comité sobre ${esc(s.codigo)}</p></div></div>
+          ${comentarios.length ? comentarios.map(c => `
+            <div style="background:#f5f7fa;border-radius:12px;padding:12px;margin-bottom:10px">
+              <strong style="font-size:12.5px">${esc(c.autor)}</strong>
+              <p style="font-size:13px;margin:4px 0">${esc(c.texto)}</p>
+              <small class="txt-muted">${fechaHora(c.fecha)} · ${esc(c.extra)}</small>
+            </div>`).join('') : vacio('message-square', 'Aún no hay comentarios', 'Aquí verás las observaciones del analista y la decisión del comité.')}
+        </section>
+      </div>`;
+    panelDocumentos('#documentos', d.documentos, {
+      modo: 'cliente',
+      solicitudId: s.id,
+      editable: d.accionesPermitidas.includes('REEMPLAZAR_DOCUMENTO'),
+      alCambiar: () => mostrar(s.id)
+    });
+    if (d.declaracionJurada && d.declaracionJurada.aceptada) {
+      document.getElementById('documentos').insertAdjacentHTML('beforeend',
+        `<button type="button" class="btn btn-outline btn-sm" id="btn-declaracion" style="margin:12px 8px 0 0">${icono('file-signature')}Declaración jurada (PDF)</button>`);
+      document.getElementById('btn-declaracion').addEventListener('click', () => verDeclaracionJurada(s.id));
+      iconos();
+    }
+    const boletaOk = (d.documentos || []).some(x => x.tipo === 'BOLETA_PAGO' && x.estado === 'VALIDADO');
+    if (boletaOk) {
+      document.getElementById('documentos').insertAdjacentHTML('beforeend',
+        `<button type="button" class="btn btn-outline btn-sm" id="btn-constancia" style="margin-top:12px">${icono('file-check')}Constancia de ingresos (PDF)</button>`);
+      document.getElementById('btn-constancia').addEventListener('click', () => verConstanciaIngresos(s.id));
+      iconos();
+    }
+    iconos();
+  } catch (err) {
+    mostrarError(vista, err);
+  }
+}
+
+async function iniciar() {
+  try {
+    const solicitudes = await api('/api/solicitudes');
+    const sel = document.getElementById('sel');
+    if (!solicitudes.length) {
+      sel.disabled = true;
+      sel.innerHTML = '<option>Sin solicitudes</option>';
+      document.getElementById('vista').innerHTML = `<section class="card">${vacio('file-plus-2', 'Aún no tienes solicitudes',
+        'Cuando envíes una solicitud podrás seguir su avance aquí.',
+        '<a class="btn btn-primary btn-sm" style="margin-top:14px" href="nueva-solicitud.html">Nueva solicitud</a>')}</section>`;
+      iconos();
+      return;
+    }
+    sel.innerHTML = solicitudes.map(s => `<option value="${s.id}">${esc(s.codigo)} · ${soles(s.monto)}</option>`).join('');
+    const id = params().get('id') || solicitudes[0].id;
+    sel.value = id;
+    sel.addEventListener('change', () => {
+      history.replaceState(null, '', '?id=' + sel.value);
+      mostrar(sel.value);
+    });
+    mostrar(id);
+  } catch (err) {
+    mostrarError('#vista', err);
+  }
+}
+
+if (usuario) iniciar();
+</script>
+</body>
+</html>

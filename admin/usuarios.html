@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Crédito Ágil</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../css/app.css">
+</head>
+<body data-base="../">
+<div class="app">
+  <aside class="sidebar" id="sidebar"></aside>
+  <main class="main">
+    <header class="topbar" id="topbar"></header>
+    <div class="content">
+      <div class="alert alert-info"><i data-lucide="info"></i><span>Roles base protegidos · CLIENTE, ANALISTA, APROBADOR y ADMINISTRADOR no pueden eliminarse ni renombrarse. Los clientes se registran desde la web.</span></div>
+      <div class="split-wide">
+        <section class="card flush">
+          <div class="card-head">
+            <div><h2>Usuarios</h2><p id="resumen">Cargando…</p></div>
+            <button class="btn btn-primary btn-sm" id="btn-nuevo"><i data-lucide="user-plus"></i>Crear usuario</button>
+          </div>
+          <div class="filters">
+            <div class="input-icon"><i data-lucide="search"></i><input class="input" id="buscar" placeholder="Buscar nombre, correo o DNI" aria-label="Buscar nombre, correo o DNI"></div>
+            <select class="input" id="f-rol" aria-label="Filtrar por rol"><option value="">Todos los roles</option></select>
+            <select class="input" id="f-estado" aria-label="Filtrar por estado"><option value="">Estado: todos</option><option value="1">Activos</option><option value="0">Inactivos</option></select>
+            <button class="btn btn-outline btn-sm" style="height:40px" id="btn-exportar"><i data-lucide="download"></i>Exportar</button>
+          </div>
+          <div id="filtro-error" style="padding:0 16px"></div>
+          <div class="table-wrap">
+            <table class="table">
+              <thead><tr><th>Usuario</th><th>Rol</th><th>Estado</th><th>Último acceso</th><th>Acción</th></tr></thead>
+              <tbody id="tbody"><tr><td colspan="5" class="loading">Cargando…</td></tr></tbody>
+            </table>
+          </div>
+          <div class="table-foot"><span id="info"></span><div id="pager"></div></div>
+        </section>
+        <div class="stack">
+          <form class="card" id="form" novalidate></form>
+          <div class="alert alert-warn"><i data-lucide="triangle-alert"></i><span><strong>Separación de funciones</strong> · Cada cuenta tiene un solo rol: no uses la misma persona como analista y aprobador.</span></div>
+          <section class="card"><div class="card-head"><h2>Roles</h2></div><div id="roles"></div></section>
+        </div>
+      </div>
+    </div>
+  </main>
+</div>
+
+<script src="https://unpkg.com/lucide@latest/dist/umd/lucide.min.js"></script>
+<script src="../js/config.js"></script>
+<script src="../js/api.js"></script>
+<script src="../js/ui.js"></script>
+<script>
+const usuario = iniciarPagina({ rol: 'ROLE_ADMIN', activo: 'usuarios', titulo: 'Usuarios y roles', subtitulo: 'Administra cuentas humanas y permisos oficiales' });
+const $ = id => document.getElementById(id);
+const COLOR_ROL = { ROLE_CLIENTE: 'b-teal', ROLE_ANALISTA: 'b-blue', ROLE_APROBADOR: 'b-amber', ROLE_ADMIN: 'b-purple' };
+const PERMISOS = [
+  ['Solicitar préstamos y pagar cuotas', 'ROLE_CLIENTE'],
+  ['Consultar SBS/Buró y registrar evaluación y recomendación', 'ROLE_ANALISTA'],
+  ['Aprobar o rechazar solicitudes', 'ROLE_APROBADOR'],
+  ['Administrar usuarios, desembolsos y auditoría', 'ROLE_ADMIN']
+];
+let usuarios = [];
+let pagina = 1;
+let editando = null;
+
+Object.entries(ROL_TEXTO).forEach(([k, v]) => $('f-rol').insertAdjacentHTML('beforeend', `<option value="${k}">${v}</option>`));
+
+let resultado = null;   // usuarios filtrados por el servidor (FiltroUsuarios)
+
+async function aplicarFiltros() {
+  $('filtro-error').innerHTML = '';
+  const q = new URLSearchParams();
+  if ($('buscar').value.trim()) q.set('texto', $('buscar').value.trim());
+  if ($('f-rol').value) q.set('rol', $('f-rol').value);
+  if ($('f-estado').value) q.set('activo', $('f-estado').value === '1');
+  try {
+    resultado = q.toString() ? await api('/api/admin/usuarios?' + q) : null;
+    pagina = 1;
+    pintarTabla();
+  } catch (err) { mostrarError('#filtro-error', err); }
+}
+
+function filtrados() {
+  // Tras crear/editar se refresca "usuarios"; el resultado filtrado se mantiene sincronizado
+  if (!resultado) return usuarios;
+  const ids = new Set(resultado.map(u => u.id));
+  return usuarios.filter(u => ids.has(u.id));
+}
+
+function pintarTabla() {
+  const lista = filtrados();
+  const pag = paginar(lista, pagina, 8);
+  pagina = pag.pagina;
+  $('tbody').innerHTML = pag.items.map(u => {
+    const nombre = u.nombres + ' ' + u.apellidos;
+    return `<tr class="${editando && editando.id === u.id ? 'sel' : ''}">
+      <td><div class="row" style="flex-wrap:nowrap"><span class="avatar">${esc(iniciales(nombre))}</span>
+        <div><strong>${esc(nombre)}</strong><span class="cell-sub">${esc(u.email)} · ${esc(u.codigo)}</span></div></div></td>
+      <td>${badge(null, [ROL_TEXTO[u.rol].split(' ')[0].toUpperCase(), COLOR_ROL[u.rol] + ' sin-punto'])}</td>
+      <td>${u.activo ? '<span class="txt-green">● Activa</span>' : '<span class="txt-red">● Inactiva</span>'}</td>
+      <td>${u.ultimoAcceso ? fechaHora(u.ultimoAcceso) : '<span class="txt-muted">Nunca</span>'}</td>
+      <td><button class="btn btn-outline btn-sm" data-editar="${u.id}" aria-label="Editar ${esc(nombre)}">${icono('pencil')}</button></td></tr>`;
+  }).join('') || `<tr><td colspan="5">${vacio('users', 'Sin resultados', 'Ningún usuario coincide con los filtros.')}</td></tr>`;
+  $('info').textContent = `Mostrando ${pag.items.length} de ${lista.length} usuarios`;
+  $('pager').innerHTML = htmlPager(pag);
+  $('resumen').textContent = `${usuarios.length} registros · ${usuarios.filter(u => u.activo).length} activos`;
+  iconos();
+}
+
+function pintarFormulario() {
+  const u = editando;
+  const esCliente = u && u.rol === 'ROLE_CLIENTE';
+  const rolActual = u ? u.rol : 'ROLE_ANALISTA';
+  const opciones = (esCliente ? ['ROLE_CLIENTE'] : ['ROLE_ANALISTA', 'ROLE_APROBADOR', 'ROLE_ADMIN'])
+    .map(r => `<option value="${r}" ${r === rolActual ? 'selected' : ''}>${ROL_TEXTO[r]}</option>`).join('');
+  $('form').innerHTML = `
+    <div class="card-head">
+      <div><h2>${u ? 'Editar usuario' : 'Crear usuario interno'}</h2><p>${u ? esc(u.nombres + ' ' + u.apellidos) + ' · ' + esc(u.codigo) : 'Analista, aprobador o administrador'}</p></div>
+      ${u ? (u.activo ? badge(null, ['Activa', 'b-green']) : badge(null, ['Inactiva', 'b-red'])) : ''}
+    </div>
+    <div class="stack" style="gap:12px">
+      <div class="form-grid">
+        <div class="field"><label for="nombres">Nombres</label><input class="input" id="nombres" maxlength="80" value="${esc(u ? u.nombres : '')}"></div>
+        <div class="field"><label for="apellidos">Apellidos</label><input class="input" id="apellidos" maxlength="80" value="${esc(u ? u.apellidos : '')}"></div>
+      </div>
+      <div class="form-grid">
+        <div class="field"><label for="dni">DNI</label><input class="input" id="dni" maxlength="8" inputmode="numeric" value="${esc(u ? u.dni : '')}"></div>
+        <div class="field"><label for="rol">Rol asignado</label><select class="input" id="rol" ${esCliente ? 'disabled' : ''}>${opciones}</select></div>
+      </div>
+      <div class="field"><label for="email">Correo institucional</label>
+        <div class="input-icon"><i data-lucide="mail"></i><input class="input" id="email" type="email" maxlength="120" value="${esc(u ? u.email : '')}"></div></div>
+      <div class="field"><label for="password">${u ? 'Nueva contraseña (opcional)' : 'Contraseña'}</label>
+        <input class="input" id="password" type="password" autocomplete="new-password" placeholder="Mínimo 8 caracteres, una mayúscula y un número"></div>
+      <label class="check"><input type="checkbox" id="activo" ${!u || u.activo ? 'checked' : ''}>Cuenta activa</label>
+      <div><span class="label">Permisos efectivos</span><div id="permisos" class="stack" style="gap:8px;margin-top:8px"></div></div>
+      <div id="errores"></div>
+      <div class="two" style="gap:10px">
+        <button type="button" class="btn btn-outline" id="btn-cancelar">Cancelar</button>
+        <button type="submit" class="btn btn-primary" id="btn-guardar">${icono('save')}${u ? 'Guardar cambios' : 'Crear usuario'}</button>
+      </div>
+    </div>`;
+  const pintarPermisos = () => {
+    const rol = $('rol').value;
+    $('permisos').innerHTML = PERMISOS.map(([texto, r]) => `<label class="check" style="cursor:default">
+      <input type="checkbox" disabled ${r === rol ? 'checked' : ''}><span>${texto}${r !== rol ? `<br><small class="txt-muted">Reservado al rol ${ROL_TEXTO[r]}</small>` : ''}</span></label>`).join('');
+  };
+  $('rol').addEventListener('change', pintarPermisos);
+  $('btn-cancelar').addEventListener('click', () => { editando = null; pintarFormulario(); pintarTabla(); });
+  pintarPermisos();
+  iconos();
+}
+
+$('form').addEventListener('submit', async e => {
+  e.preventDefault();
+  $('errores').innerHTML = '';
+  const cuerpo = {
+    dni: $('dni').value.trim(), nombres: $('nombres').value.trim(), apellidos: $('apellidos').value.trim(),
+    email: $('email').value.trim(), password: $('password').value || null, rol: $('rol').value, activo: $('activo').checked
+  };
+  try {
+    await conCarga($('btn-guardar'), 'Guardando…', () => editando
+      ? api('/api/admin/usuarios/' + editando.id, { method: 'PUT', body: cuerpo })
+      : api('/api/admin/usuarios', { method: 'POST', body: cuerpo }));
+    toast(editando ? 'Usuario actualizado' : 'Usuario creado', 'ok');
+    editando = null;
+    await cargar();
+  } catch (err) {
+    mostrarError('#errores', err);
+  }
+});
+
+$('tbody').addEventListener('click', e => {
+  const b = e.target.closest('[data-editar]');
+  if (!b) return;
+  editando = usuarios.find(u => u.id === Number(b.dataset.editar));
+  pintarFormulario();
+  pintarTabla();
+  $('form').scrollIntoView({ behavior: 'smooth', block: 'start' });
+});
+$('btn-nuevo').addEventListener('click', () => { editando = null; pintarFormulario(); pintarTabla(); $('nombres').focus(); });
+let espera;
+$('buscar').addEventListener('input', () => { clearTimeout(espera); espera = setTimeout(aplicarFiltros, 400); });
+['f-rol', 'f-estado'].forEach(id => $(id).addEventListener('change', aplicarFiltros));
+alPaginar('#pager', n => { pagina = n; pintarTabla(); });
+$('btn-exportar').addEventListener('click', () => descargarCSV('usuarios.csv', [
+  ['Código', 'DNI', 'Nombres', 'Apellidos', 'Correo', 'Rol', 'Activo', 'Último acceso'],
+  ...filtrados().map(u => [u.codigo, u.dni, u.nombres, u.apellidos, u.email, u.rol, u.activo ? 'Sí' : 'No', u.ultimoAcceso || ''])
+]));
+
+async function cargar() {
+  try {
+    const [lista, roles] = await Promise.all([api('/api/admin/usuarios'), api('/api/admin/roles')]);
+    usuarios = lista;
+    $('roles').innerHTML = roles.map(r => `<div class="kv"><span>${badge(null, [ROL_TEXTO[r.nombre] || r.nombre, (COLOR_ROL[r.nombre] || 'b-gray') + ' sin-punto'])}</span><strong>${r.usuarios} usuario(s)</strong></div>`).join('');
+    pintarFormulario();
+    pintarTabla();
+    if (resultado) aplicarFiltros();   // tras crear o editar, vuelve a aplicar los filtros activos
+  } catch (err) {
+    mostrarError('#tbody', err);
+  }
+}
+
+if (usuario) cargar();
+</script>
+</body>
+</html>

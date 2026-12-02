@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Iniciar sesión · Crédito Ágil</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/app.css">
+  <style>
+    /* ===== Inicio de sesión: diseño propio de esta página ===== */
+    .login { --azul: #1657ff; --azul-osc: #0b2a8f; --sol: #ffc53d; }
+    .login-nav { position: absolute; z-index: 5; top: 18px; left: 32px; right: 32px; display: flex; align-items: center; justify-content: space-between; gap: 12px; background: #fff; border-radius: 999px; padding: 10px 12px 10px 18px; box-shadow: 0 14px 34px -18px rgba(8, 20, 80, .45); }
+    .login-nav .brand { padding: 0; }
+    .login-nav .brand-logo { background: var(--azul); }
+    .login-nav .btn { border-radius: 999px; background: var(--azul); box-shadow: none; }
+    .login .auth { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+    .login .auth-hero { background: var(--azul); color: #fff; padding: 122px 56px 28px; }
+    .login .auth-hero::before { width: 620px; height: 620px; right: -200px; top: auto; bottom: -220px; filter: none; border-radius: 90px; transform: rotate(32deg); background: rgba(255, 255, 255, .09); animation: none; }
+    .login .auth-hero::after { display: none; }
+    .login .auth-hero .centro { margin: auto 0; width: min(560px, 100%); align-self: center; }
+    .login .auth-hero h1 { font-size: clamp(34px, 3.8vw, 54px); margin: 0 0 14px; max-width: none; }
+    .login .auth-hero h1 em { font-style: normal; text-decoration: underline; text-decoration-color: var(--sol); text-decoration-thickness: 6px; text-underline-offset: 8px; }
+    .login .auth-hero .lead { color: #e4ecff; margin: 0; }
+    .login .auth-hero ul { display: flex; flex-wrap: wrap; gap: 10px; margin: 20px 0 0; }
+    .login .auth-hero li { gap: 8px; background: rgba(255, 255, 255, .15); border-radius: 999px; padding: 6px 14px 6px 7px; font-size: 13px; }
+    .login .auth-hero li span { background: var(--sol); color: var(--azul-osc); width: 21px; height: 21px; }
+    .login .mini-sim { max-width: none; margin-top: 26px; padding: 22px 24px; background: #fff; border: 0; border-radius: 24px; color: var(--azul-osc); box-shadow: 0 30px 60px -28px rgba(4, 14, 70, .6); backdrop-filter: none; }
+    .login .mini-sim > strong { color: var(--azul-osc); font-size: 17px; }
+    .login .mini-sim-campos { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 12px; align-items: end; }
+    .login .mini-sim label { color: #55607f; }
+    .login .mini-sim input { width: 100%; height: 46px; background: #f3f6fd; border: 1.5px solid #e1e7f5; color: #12142e; }
+    .login .mini-sim-res { margin-top: 14px; padding: 12px 16px; background: #fff6df; border-radius: 14px; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
+    .login .mini-sim-res span { color: var(--azul-osc); }
+    .login .mini-sim-res small { color: #55607f; }
+    .login .auth-hero footer { margin-top: 26px; color: #dbe5ff; }
+    .login .auth-form { padding: 112px 32px 32px; background: linear-gradient(158deg, #ffd97a 0 24%, var(--sol) 24% 100%); }
+    .login .auth-card { width: min(480px, 100%); border: 0; box-shadow: 0 30px 70px -30px rgba(90, 55, 0, .5); }
+    .login .auth-card h2, .login .auth-card > p { text-align: center; }
+    .login .auth-card h2 { color: var(--azul-osc); }
+    .login .auth-card > p { margin-bottom: 18px; }
+    .pasos { display: grid; grid-template-columns: 1fr 1fr; margin-bottom: 20px; text-align: center; font-size: 13.5px; font-weight: 700; }
+    .pasos span { padding: 0 4px 10px; color: var(--muted); border-bottom: 2px solid var(--line); }
+    .pasos span.activo { color: var(--azul); border-color: var(--azul); }
+    .login .auth-card .btn-primary { background: var(--azul); border-radius: 999px; min-height: 50px; box-shadow: 0 12px 24px -12px rgba(22, 87, 255, .8); }
+    @media (max-width: 900px) {
+      .login .auth { grid-template-columns: minmax(0, 1fr); align-content: start; }
+      .login .auth-hero { padding: 104px 24px 28px; }
+      .login .auth-form { padding: 28px 16px 36px; }
+    }
+    @media (max-width: 640px) {
+      .login-nav { top: 10px; left: 10px; right: 10px; padding: 8px 8px 8px 12px; }
+      .login-nav .brand-sub { display: none; }
+      .login .auth-hero { padding: 86px 18px 20px; }
+      .login .auth-hero h1 { font-size: 27px; margin: 0; }
+      .login .mini-sim { margin-top: 16px; padding: 16px; }
+      .login .auth-form { padding: 16px 12px 30px; }
+    }
+  </style>
+</head>
+<body data-base="" class="login">
+<header class="login-nav">
+  <div class="brand">
+    <div class="brand-logo"><i data-lucide="shield-check"></i></div>
+    <div><div class="brand-name">Crédito Ágil</div><div class="brand-sub">Plataforma académica</div></div>
+  </div>
+  <a class="btn btn-primary btn-sm" href="registro.html"><i data-lucide="user-plus"></i>Crear cuenta</a>
+</header>
+<div class="auth">
+  <section class="auth-hero">
+    <div class="centro">
+      <h1>Tu próximo paso, con una <em>evaluación clara</em>.</h1>
+      <p class="lead">Solicita un préstamo rápido, consulta el avance de tu evaluación y recibe una decisión informada desde un solo lugar.</p>
+      <ul>
+        <li><span><i data-lucide="check"></i></span>Proceso 100% digital</li>
+        <li><span><i data-lucide="check"></i></span>Información protegida</li>
+        <li><span><i data-lucide="check"></i></span>Seguimiento de tu solicitud</li>
+      </ul>
+      <div class="mini-sim" aria-label="Simulador rápido">
+        <strong>Simula tu cuota</strong>
+        <div class="mini-sim-campos">
+          <label>Monto (S/)<input id="ms-monto" type="number" min="300" max="50000" step="100" value="3000"></label>
+          <label>Meses<input id="ms-plazo" type="number" min="1" max="60" value="12"></label>
+        </div>
+        <div class="mini-sim-res" aria-live="polite"><span id="ms-cuota">—</span><small id="ms-detalle">cuota mensual referencial</small></div>
+      </div>
+    </div>
+    <footer><span class="bandera" aria-hidden="true"></span><div>Diseñado para evaluación académica<br>Contexto financiero peruano</div></footer>
+  </section>
+
+  <section class="auth-form">
+    <div class="auth-card">
+      <h2>Bienvenido de nuevo</h2>
+      <p>Ingresa a tu cuenta para revisar tus solicitudes de crédito.</p>
+      <div class="pasos" aria-hidden="true"><span id="paso-1" class="activo">1. Ingresa tus datos</span><span id="paso-2">2. Verifica tu código</span></div>
+      <div id="aviso" style="margin-bottom:14px"></div>
+
+      <form id="form-login" class="stack" style="gap:16px" novalidate>
+        <div class="field">
+          <label for="usuario">Correo electrónico o DNI</label>
+          <div class="input-icon">
+            <i data-lucide="mail"></i>
+            <input class="input" id="usuario" name="usuario" autocomplete="username" placeholder="nombre@correo.com" required>
+          </div>
+        </div>
+        <div class="field">
+          <label for="password">Contraseña</label>
+          <div class="input-icon">
+            <i data-lucide="lock"></i>
+            <input class="input" id="password" type="password" autocomplete="current-password" placeholder="Tu contraseña" required>
+            <button type="button" class="toggle-pass" aria-label="Mostrar contraseña" data-toggle="password"><i data-lucide="eye"></i></button>
+          </div>
+        </div>
+        <div class="row between">
+          <label class="check"><input type="checkbox" id="recordar"> Recordarme</label>
+          <button type="button" class="btn-link" id="olvide">¿Olvidaste tu contraseña?</button>
+        </div>
+        <button class="btn btn-primary btn-block" type="submit" id="btn-login"><i data-lucide="log-in"></i>Iniciar sesión</button>
+      </form>
+
+      <!-- Paso 2: verificación en dos pasos (código enviado al correo) -->
+      <form id="form-codigo" class="stack" style="gap:14px" novalidate hidden>
+        <p style="margin:0">Enviamos un código a <strong id="correo-destino">tu correo</strong>. Vence en <strong id="vence">5:00</strong>.</p>
+        <div class="field">
+          <label for="codigo">Código de verificación</label>
+          <input class="input" id="codigo" maxlength="6" autocomplete="one-time-code" spellcheck="false" placeholder="••••••"
+                 style="font-size:28px;font-weight:800;letter-spacing:.5em;text-align:center;text-transform:uppercase">
+          <span class="help">6 caracteres: números y entre 1 y 3 letras (ej. 4K82B7).</span>
+        </div>
+        <button class="btn btn-primary btn-block" type="submit" id="btn-codigo"><i data-lucide="shield-check"></i>Verificar e ingresar</button>
+        <div class="row between">
+          <button type="button" class="btn-link" id="btn-reenviar">Reenviar código</button>
+          <button type="button" class="btn-link" id="btn-volver">Usar otra cuenta</button>
+        </div>
+      </form>
+
+      <p style="text-align:center;margin-top:18px;color:var(--muted)">¿Aún no tienes una cuenta? <a href="registro.html">Crear cuenta</a></p>
+      <div class="nota-segura"><i data-lucide="lock"></i><span>Conexión segura. Nunca compartas tu contraseña ni códigos de acceso.</span></div>
+
+    </div>
+  </section>
+</div>
+
+<script src="https://unpkg.com/lucide@latest/dist/umd/lucide.min.js"></script>
+<script src="js/config.js"></script>
+<script src="js/api.js"></script>
+<script src="js/ui.js"></script>
+<script>
+// Simulador público: no requiere sesión (GET /api/catalogos/simulacion)
+(() => {
+  let t = null;
+  const calc = () => { clearTimeout(t); t = setTimeout(async () => {
+    const m = Number(document.getElementById('ms-monto').value), p = Number(document.getElementById('ms-plazo').value);
+    const cuota = document.getElementById('ms-cuota'), det = document.getElementById('ms-detalle');
+    if (!(m >= 300 && m <= 50000 && p >= 1 && p <= 60) || (m < 1000 && p > 12)) { cuota.textContent = '—'; det.textContent = m < 1000 && p > 12 ? 'Menos de S/ 1,000: máximo 12 meses' : 'Monto S/ 300–50,000 · plazo 1–60 meses'; return; }
+    try {
+      const r = await api(`/api/catalogos/simulacion?monto=${m}&plazo=${p}`);
+      cuota.textContent = soles(r.cuota);
+      det.textContent = `por ${p} meses · total ${soles(r.totalPagar)} · TEA ${r.tea}%`;
+    } catch (e) { cuota.textContent = '—'; det.textContent = 'No se pudo simular ahora.'; }
+  }, 300); };
+  ['ms-monto', 'ms-plazo'].forEach(id => document.getElementById(id).addEventListener('input', calc));
+  calc();
+})();
+  // Si ya hay sesión, ir directo al panel del rol
+  const actual = Auth.usuario();
+  if (Auth.token() && actual) window.location.href = RUTA_INICIO[actual.rol];
+
+  if (params().get('sesion') === 'expirada') {
+    document.getElementById('aviso').innerHTML =
+      '<div class="alert alert-warn"><i data-lucide="clock"></i><span>Tu sesión expiró. Vuelve a iniciar sesión.</span></div>';
+  }
+
+  document.querySelector('[data-toggle]').addEventListener('click', e => {
+    const input = document.getElementById('password');
+    input.type = input.type === 'password' ? 'text' : 'password';
+    e.currentTarget.setAttribute('aria-label', input.type === 'password' ? 'Mostrar contraseña' : 'Ocultar contraseña');
+  });
+
+  document.getElementById('olvide').addEventListener('click', () =>
+    toast('Función simulada: solicita el restablecimiento de tu contraseña al administrador.'));
+
+  document.getElementById('form-login').addEventListener('submit', async e => {
+    e.preventDefault();
+    const usuario = document.getElementById('usuario').value.trim();
+    const password = document.getElementById('password').value;
+    const aviso = document.getElementById('aviso');
+    aviso.innerHTML = '';
+    if (!usuario || !password) {
+      mostrarError(aviso, new ApiError(400, { error: 'Ingresa tu correo o DNI y tu contraseña.' }));
+      return;
+    }
+    // Si escribe solo números es un DNI: debe tener 8 dígitos (el servidor lo valida de nuevo)
+    if (/^\d+$/.test(usuario) && usuario.length !== 8) {
+      mostrarError(aviso, new ApiError(400, { error: 'El DNI debe tener exactamente 8 dígitos.' }));
+      return;
+    }
+    if (!/^\d{8}$/.test(usuario) && !/^[^\s@]+@[^\s@]+$/.test(usuario)) {
+      mostrarError(aviso, new ApiError(400, { error: 'Ingresa un correo válido o un DNI de 8 dígitos.' }));
+      return;
+    }
+    const boton = document.getElementById('btn-login');
+    try {
+      const res = await conCarga(boton, 'Ingresando…', () =>
+        api('/api/auth/login', { method: 'POST', body: { usuario, password } }));
+      if (res.requiereSegundoFactor) { mostrarPasoCodigo(res); return; }
+      Auth.guardar(res, document.getElementById('recordar').checked);
+      window.location.href = res.rutaInicio;
+    } catch (err) {
+      mostrarError(aviso, err);
+    }
+  });
+
+  /* ---------- Verificación en dos pasos ---------- */
+  let desafio = null, expira = 0, reenvioDesde = 0;
+  const $c = id => document.getElementById(id);
+  const mmss = s => Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
+
+  function mostrarPasoCodigo(res) {
+    desafio = res.desafio;
+    expira = Date.now() + res.codigoExpiraEnSegundos * 1000;
+    reenvioDesde = Date.now() + res.reenviarEnSegundos * 1000;
+    $c('correo-destino').textContent = res.correoDestino;
+    $c('form-login').hidden = true;
+    $c('form-codigo').hidden = false;
+    $c('paso-1').classList.remove('activo');
+    $c('paso-2').classList.add('activo');
+    $c('aviso').innerHTML = '';
+    $c('codigo').value = '';
+    $c('codigo').focus();
+  }
+
+  setInterval(() => {
+    if (!desafio) return;
+    const s = Math.max(0, Math.round((expira - Date.now()) / 1000));
+    $c('vence').textContent = s ? mmss(s) : 'vencido';
+    const r = Math.max(0, Math.round((reenvioDesde - Date.now()) / 1000));
+    $c('btn-reenviar').disabled = r > 0;
+    $c('btn-reenviar').textContent = r > 0 ? `Reenviar código en ${r} s` : 'Reenviar código';
+  }, 1000);
+
+  $c('codigo').addEventListener('input', e => {
+    e.target.value = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
+  });
+
+  $c('form-codigo').addEventListener('submit', async e => {
+    e.preventDefault();
+    const codigo = $c('codigo').value;
+    const letras = (codigo.match(/[A-Z]/g) || []).length;
+    if (codigo.length !== 6 || letras < 1 || letras > 3) {
+      mostrarError($c('aviso'), new ApiError(400, { error: 'El código tiene 6 caracteres: números y entre 1 y 3 letras.' }));
+      return;
+    }
+    try {
+      const res = await conCarga($c('btn-codigo'), 'Verificando…', () =>
+        api('/api/auth/2fa/verificar', { method: 'POST', body: { desafio, codigo } }));
+      Auth.guardar(res, $c('recordar').checked);
+      window.location.href = res.rutaInicio;
+    } catch (err) {
+      mostrarError($c('aviso'), err);
+      // Intentos agotados o desafío vencido: hay que volver a ingresar la contraseña
+      if (['CODIGO_BLOQUEADO', 'CODIGO_EXPIRADO', 'SIN_CODIGO', 'DESAFIO_EXPIRADO', 'DESAFIO_INVALIDO'].includes(err.codigo)) {
+        volverAlLogin(false);
+      }
+    }
+  });
+
+  $c('btn-reenviar').addEventListener('click', async () => {
+    try {
+      const res = await api('/api/auth/2fa/reenviar', { method: 'POST', body: { desafio } });
+      mostrarPasoCodigo(res);
+      toast('Te enviamos un código nuevo', 'ok');
+    } catch (err) { mostrarError($c('aviso'), err); }
+  });
+
+  function volverAlLogin(limpiarAviso = true) {
+    desafio = null;
+    $c('form-codigo').hidden = true;
+    $c('form-login').hidden = false;
+    $c('paso-2').classList.remove('activo');
+    $c('paso-1').classList.add('activo');
+    $c('password').value = '';
+    if (limpiarAviso) $c('aviso').innerHTML = '';
+  }
+  $c('btn-volver').addEventListener('click', () => volverAlLogin());
+
+  iconos();
+</script>
+</body>
+</html>

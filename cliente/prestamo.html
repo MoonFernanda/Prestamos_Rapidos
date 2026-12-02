@@ -1,0 +1,286 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Crédito Ágil</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../css/app.css">
+</head>
+<body data-base="../">
+<div class="app">
+  <aside class="sidebar" id="sidebar"></aside>
+  <main class="main">
+    <header class="topbar" id="topbar"></header>
+    <div class="content">
+      <div id="vista"><div class="loading">Cargando tu préstamo…</div></div>
+    </div>
+  </main>
+</div>
+
+<script src="https://unpkg.com/lucide@latest/dist/umd/lucide.min.js"></script>
+<script src="../js/config.js"></script>
+<script src="../js/api.js"></script>
+<script src="../js/ui.js"></script>
+<script>
+const usuario = iniciarPagina({ rol: 'ROLE_CLIENTE', activo: 'prestamo', titulo: 'Préstamo y cronograma', subtitulo: 'Consulta tu saldo, cuotas y comprobantes de pago' });
+let prestamo = null;
+let pagos = [];
+let pagina = 1;
+const POR_PAGINA = 8;
+
+function estadoCuota(c) {
+  const proxima = prestamo.cuotas.find(x => x.estado !== 'PAGADA');
+  if (c.estado === 'PAGADA') return 'PAGADA';
+  if (proxima && proxima.id === c.id) return diasHasta(c.fechaVencimiento) < 0 ? 'VENCIDA' : 'PROXIMA';
+  return diasHasta(c.fechaVencimiento) < 0 ? 'VENCIDA' : 'PENDIENTE';
+}
+
+function filasCronograma() {
+  const pag = paginar(prestamo.cuotas, pagina, POR_PAGINA);
+  pagina = pag.pagina;
+  const proxima = prestamo.cuotas.find(x => x.estado !== 'PAGADA');
+  document.getElementById('tbody-cuotas').innerHTML = pag.items.map(c => {
+    const est = estadoCuota(c);
+    const b = est === 'PENDIENTE' ? badge(null, ['Pendiente', 'b-gray']) : badge(est);
+    let accion = '<span class="txt-muted">Aún no</span>';
+    if (c.estado === 'PAGADA') accion = `<span class="txt-muted row" style="gap:4px">${icono('lock')}Pagada</span>`;
+    else if (proxima && proxima.id === c.id && prestamo.estado === 'VIGENTE') accion = `<button class="btn btn-primary btn-sm" data-pagar="${c.id}">Pagar</button>`;
+    return `<tr ${c.estado === 'PAGADA' ? 'style="color:var(--muted)"' : ''}>
+      <td><strong>${String(c.numero).padStart(2, '0')}</strong></td>
+      <td>${fecha(c.fechaVencimiento)}</td>
+      <td class="num">${soles(c.capital)}</td>
+      <td class="num">${soles(c.interes)}</td>
+      <td class="num"><strong>${soles(c.cuota)}</strong></td>
+      <td>${b}</td>
+      <td><span class="cell-sub">${c.referenciaPago ? esc(c.referenciaPago) : '—'}</span></td>
+      <td>${accion}</td></tr>`;
+  }).join('');
+  document.getElementById('info-cuotas').textContent =
+    `Mostrando ${pag.items.length} de ${prestamo.cuotas.length} cuotas`;
+  document.getElementById('pager').innerHTML = htmlPager(pag);
+  iconos();
+}
+
+function pintar() {
+  const p = prestamo;
+  const pct = Math.round(p.cuotasPagadas * 100 / p.plazoMeses);
+  const proxima = p.cuotas.find(c => c.estado !== 'PAGADA');
+  const dias = proxima ? diasHasta(proxima.fechaVencimiento) : null;
+  const ultimo = pagos.find(x => x.codigoPrestamo === p.codigo);
+
+  document.getElementById('vista').innerHTML = `
+    <div class="split">
+      <section class="card">
+        <div class="card-head">
+          <div><h2 style="font-size:15px">${esc(p.codigo)}</h2><p>Desembolsado el ${fecha(p.fechaDesembolso)} · Ref. ${esc(p.referenciaDesembolso || '—')}</p></div>
+          ${badge(p.estado)}
+        </div>
+        <div class="row between" style="align-items:flex-end;gap:20px">
+          <div><small class="txt-muted">Saldo pendiente</small><div class="big-money">${soles(p.saldoPendiente)}</div></div>
+          <div class="facts" style="flex:1;max-width:420px">
+            <div class="fact"><small>Monto original</small><strong>${soles(p.montoAprobado)}</strong></div>
+            <div class="fact"><small>TEA</small><strong>${p.tea}%</strong></div>
+            <div class="fact"><small>Plazo</small><strong>${p.plazoMeses} meses</strong></div>
+          </div>
+        </div>
+        <div class="row between" style="margin:16px 0 6px;font-size:12.5px;color:var(--muted)"><span>${p.cuotasPagadas} de ${p.plazoMeses} cuotas pagadas</span><span class="txt-teal">${pct}%</span></div>
+        <div class="progress"><span style="width:${pct}%"></span></div>
+      </section>
+      <section class="card" style="background:var(--teal-soft);border-color:var(--b200)">
+        ${proxima ? `
+          <div class="row between"><h2 style="font-size:16px">Próxima cuota</h2>
+            ${dias < 0 ? badge(null, ['Vencida', 'b-red']) : badge(null, [dias + ' días', 'b-amber'])}</div>
+          <small class="txt-muted">Vence el ${fecha(proxima.fechaVencimiento)}</small>
+          <div style="font-size:32px;font-weight:800;margin:10px 0 14px">${soles(proxima.cuota)}</div>
+          <button class="btn btn-primary btn-block" data-pagar="${proxima.id}" ${p.estado !== 'VIGENTE' ? 'disabled' : ''}>${icono('credit-card')}Pagar cuota</button>
+          <p class="txt-muted" style="font-size:12px;text-align:center;margin-top:8px">Serás dirigido a la pasarela simulada.</p>`
+        : vacio('party-popper', 'Préstamo cancelado', 'Pagaste todas tus cuotas.')}
+      </section>
+    </div>
+
+    <div class="alert alert-info">${icono('shield-check')}<span><strong>Protección contra doble pago</strong> · Las cuotas pagadas quedan bloqueadas. La pasarela valida la referencia antes de procesar.</span></div>
+
+    <div class="split" id="cronograma">
+      <section class="card flush">
+        <div class="card-head">
+          <div><h2>Cronograma de cuotas</h2><p>${p.plazoMeses} cuotas mensuales</p></div>
+          <button class="btn btn-outline btn-sm" id="btn-csv">${icono('download')}Descargar cronograma</button>
+        </div>
+        <div class="table-wrap" style="margin-top:12px">
+          <table class="table">
+            <thead><tr><th>N°</th><th>Vencimiento</th><th class="num">Capital</th><th class="num">Interés</th><th class="num">Total</th><th>Estado</th><th>Referencia</th><th>Acción</th></tr></thead>
+            <tbody id="tbody-cuotas"></tbody>
+          </table>
+        </div>
+        <div class="table-foot"><span id="info-cuotas"></span><div id="pager"></div></div>
+      </section>
+      <section class="card">
+        <div class="card-head"><h2>Detalle del último pago</h2>${ultimo ? badge(ultimo.estado) : ''}</div>
+        ${ultimo ? `
+          <div class="kv"><span>Cuota</span><strong>N° ${String(ultimo.numeroCuota).padStart(2, '0')}</strong></div>
+          <div class="kv"><span>Fecha y hora</span><strong>${fechaHora(ultimo.fechaPago)}</strong></div>
+          <div class="kv"><span>Monto</span><strong>${soles(ultimo.monto)}</strong></div>
+          <div class="kv"><span>Medio</span><strong>${esc(ultimo.medioPago)}</strong></div>
+          <div class="kv"><span>Referencia externa</span><strong>${esc(ultimo.referenciaExterna)}</strong></div>
+          ${ultimo.estado === 'EXITOSO'
+            ? `<div class="alert alert-success" style="margin-top:14px">${icono('shield-check')}<span>Esta cuota ya fue pagada y no puede procesarse nuevamente.</span></div>`
+            : `<div class="alert alert-danger" style="margin-top:14px">${icono('circle-alert')}<span>La pasarela simulada rechazó el pago. Puedes intentarlo de nuevo.</span></div>`}`
+        : vacio('receipt', 'Sin pagos registrados', 'Cuando pagues una cuota verás aquí el comprobante.')}
+      </section>
+    </div>`;
+
+  filasCronograma();
+  alPaginar('#pager', n => { pagina = n; filasCronograma(); });
+  document.getElementById('btn-csv').addEventListener('click', () => descargarCSV(p.codigo + '-cronograma.csv', [
+    ['N°', 'Vencimiento', 'Capital', 'Interés', 'Cuota', 'Saldo', 'Estado'],
+    ...p.cuotas.map(c => [c.numero, c.fechaVencimiento, c.capital, c.interes, c.cuota, c.saldoCapital, c.estado])
+  ]));
+  iconos();
+}
+
+/** Datos de Crédito Ágil (ficticios) y QR de Yape de la cuota; el QR es una ruta protegida, por eso se pide como blob. */
+async function datosDePago(cuotaId) {
+  const [banco, qr] = await Promise.all([
+    api('/api/pagos/identidad-bancaria'),
+    api(`/api/cuotas/${cuotaId}/qr-yape`, { blob: true }).catch(() => null)
+  ]);
+  return { banco, qrUrl: qr ? URL.createObjectURL(qr.blob) : null };
+}
+
+function copiable(texto) {
+  return `<button type="button" class="btn btn-ghost btn-sm" data-copiar="${esc(texto)}" aria-label="Copiar" style="padding:2px 6px">${icono('copy')}</button>`;
+}
+
+function htmlMediosDePago(cuota, banco, qrUrl, total) {
+  const fila = (k, v, copiar) => `<div class="kv"><span>${k}</span><strong style="display:flex;gap:4px;align-items:center">${esc(v)}${copiar ? copiable(v.replace(/[\s-]/g, '')) : ''}</strong></div>`;
+  return `
+    <div class="pago-resumen">
+      <div><small>Cuota N° ${cuota.numero}${total ? ' de ' + total : ''} · vence ${fecha(cuota.fechaVencimiento)}</small>
+        <span class="pago-monto">${soles(cuota.cuota)}</span>
+        <small>Capital ${soles(cuota.capital)} + interés ${soles(cuota.interes)}</small></div>
+      ${badge(null, ['Pasarela simulada', 'b-amber'])}
+    </div>
+    <div class="opcion-radio compacta" role="radiogroup" aria-label="Medio de pago" style="grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,1fr);margin-bottom:12px">
+      <label><input type="radio" name="medio" value="Yape" checked><span><strong>Yape</strong><small>Escanea el QR</small></span></label>
+      <label><input type="radio" name="medio" value="Tarjeta"><span><strong>Tarjeta</strong><small>Débito o crédito</small></span></label>
+      <label><input type="radio" name="medio" value="Transferencia"><span><strong>Transferencia</strong><small>A la cuenta de Crédito Ágil</small></span></label>
+    </div>
+    <div id="panel-yape" style="text-align:center;padding:4px 0">
+      ${qrUrl ? `<span class="qr-marco"><img src="${qrUrl}" alt="Código QR de Yape para la cuota ${cuota.numero}" width="180" height="180" style="display:block"></span>`
+              : '<p class="txt-muted">No se pudo generar el QR.</p>'}
+      <div style="margin-top:8px;font-size:14px">Yape a <strong>${esc(banco.yapeCelular)}</strong> · ${esc(banco.yapeTitular)}</div>
+      <ol class="pasos-pago"><li><span>Escanea el código desde tu app de Yape.</span></li><li><span>Verifica que el monto sea <strong>${soles(cuota.cuota)}</strong>.</span></li><li><span>Vuelve aquí y confirma tu pago.</span></li></ol>
+      <div class="txt-muted" style="font-size:12px;margin-top:8px">QR de referencia de la demostración: no es un QR real de Yape.</div>
+    </div>
+    <div id="panel-cuenta" hidden>
+      <div class="stack" style="gap:4px">
+        ${fila('Titular', banco.razonSocial, false)}
+        ${fila('RUC', banco.ruc, false)}
+        ${fila('Banco', banco.banco, false)}
+        ${fila('N.° de cuenta', banco.numeroCuenta, true)}
+        ${fila('CCI (identidad bancaria)', banco.cci, true)}
+        ${fila('Monto a pagar', soles(cuota.cuota), false)}
+      </div>
+      <small class="txt-muted" id="ayuda-tarjeta" style="display:block;margin-top:8px">Con tarjeta, la pasarela cobra a la cuenta de Crédito Ágil indicada arriba.</small>
+    </div>
+    <div class="pago-seguro">${icono('lock')}<span>${esc(banco.aviso)}</span></div>`;
+}
+
+/** Comprobante (pago exitoso) o aviso claro (pago rechazado): más informativo que un aviso que desaparece. */
+function mostrarResultadoPago(r, cuota) {
+  const ok = r.estado === 'EXITOSO';
+  const html = ok
+    ? `<div class="comprobante"><div class="ok-circulo">${icono('check')}</div><h3>Pago registrado</h3>
+        <p class="txt-muted" style="margin:4px 0 14px">Guarda tu referencia como constancia.</p>
+        <div class="kv"><span>Cuota</span><strong>N° ${cuota.numero}</strong></div>
+        <div class="kv"><span>Monto</span><strong>${soles(r.monto)}</strong></div>
+        <div class="kv"><span>Medio</span><strong>${esc(r.medioPago)}</strong></div>
+        <div class="kv"><span>Referencia</span><strong style="display:flex;gap:4px;align-items:center">${esc(r.referenciaExterna)}${copiable(r.referenciaExterna)}</strong></div>
+        <div class="kv"><span>Fecha</span><strong>${fechaHora(r.fechaPago)}</strong></div></div>`
+    : `<div class="comprobante"><div class="ok-circulo error">${icono('x')}</div><h3>No se pudo procesar el pago</h3>
+        <p class="txt-muted" style="margin:6px 0 4px">${esc(r.mensaje || 'La pasarela rechazó la operación.')}</p>
+        <p style="font-size:14px">La cuota sigue pendiente y <strong>no se te cobró nada</strong>. Puedes intentarlo nuevamente.</p>
+        <div class="kv"><span>Referencia</span><strong>${esc(r.referenciaExterna || '—')}</strong></div></div>`;
+  return formularioModal({ titulo: ok ? 'Comprobante de pago' : 'Pago rechazado', html, textoConfirmar: ok ? 'Listo' : 'Entendido', sinCancelar: true, ancho: 440 });
+}
+
+let abriendoPago = false;   // evita abrir dos diálogos con un doble clic en "Pagar"
+document.addEventListener('click', async e => {
+  // Copiar un dato de la cuenta de Crédito Ágil
+  const c = e.target.closest('[data-copiar]');
+  if (c) {
+    try {
+      await navigator.clipboard.writeText(c.dataset.copiar);
+      toast('Copiado', 'ok');
+      const previo = c.innerHTML; c.innerHTML = icono('check'); iconos();   // confirmación visual en el propio botón
+      setTimeout(() => { c.innerHTML = previo; iconos(); }, 1500);
+    } catch (err) { toast('No se pudo copiar', 'error'); }
+    return;
+  }
+  const b = e.target.closest('[data-pagar]');
+  if (!b || abriendoPago) return;
+  abriendoPago = true;
+  try { await abrirPago(b); } finally { abriendoPago = false; }
+});
+
+async function abrirPago(b) {
+  const cuota = prestamo.cuotas.find(x => x.id === Number(b.dataset.pagar));
+  let datos;
+  try { datos = await datosDePago(cuota.id); } catch (err) { toast(err.message, 'error'); return; }
+  const f = await formularioModal({
+    titulo: 'Pagar cuota N° ' + cuota.numero, textoConfirmar: 'Ya pagué ' + soles(cuota.cuota), ancho: 520,   // Yape es el medio inicial
+    html: htmlMediosDePago(cuota, datos.banco, datos.qrUrl, prestamo.cuotas.length),
+    alMostrar: form => {
+      const alternar = () => {
+        const medio = (form.querySelector('[name="medio"]:checked') || {}).value;
+        form.querySelector('#panel-yape').hidden = medio !== 'Yape';
+        form.querySelector('#panel-cuenta').hidden = medio === 'Yape';
+        form.querySelector('#ayuda-tarjeta').textContent = medio === 'Transferencia'
+          ? 'Haz la transferencia al CCI indicado y confirma aquí. Es una simulación: no se mueve dinero.'
+          : 'Con tarjeta, la pasarela cobra a la cuenta de Crédito Ágil indicada arriba.';
+      };
+      form.querySelectorAll('[name="medio"]').forEach(r => r.addEventListener('change', () => {
+        alternar();
+        const medio = form.querySelector('[name="medio"]:checked').value;
+        form.querySelector('button[type="submit"]').textContent = (medio === 'Tarjeta' ? 'Pagar ' : 'Ya pagué ') + soles(cuota.cuota);
+      }));
+    }
+  });
+  if (datos.qrUrl) URL.revokeObjectURL(datos.qrUrl);
+  if (!f) return;
+  const medio = { Yape: 'Yape (simulado)', Tarjeta: 'Tarjeta (simulada)', Transferencia: 'Transferencia (simulada)' }[f.medio] || 'Tarjeta (simulada)';
+  try {
+    const r = await api('/api/cuotas/' + cuota.id + '/pago', { method: 'POST', body: { medioPago: medio } });
+    await cargar(prestamo.id);
+    await mostrarResultadoPago(r, cuota);
+  } catch (err) {
+    toast(err.message, 'error');
+    await cargar(prestamo.id);
+  }
+}
+
+async function cargar(idPreferido) {
+  try {
+    const lista = await api('/api/prestamos');
+    if (!lista.length) {
+      document.getElementById('vista').innerHTML = `<section class="card">${vacio('landmark', 'Aún no tienes un préstamo desembolsado',
+        'Cuando el comité apruebe tu solicitud y se realice el desembolso, verás aquí tu cronograma.',
+        '<a class="btn btn-outline btn-sm" style="margin-top:14px" href="seguimiento.html">Ver seguimiento</a>')}</section>`;
+      iconos();
+      return;
+    }
+    const elegido = lista.find(p => p.id === Number(idPreferido)) || lista.find(p => p.estado === 'VIGENTE') || lista[0];
+    [prestamo, pagos] = await Promise.all([api('/api/prestamos/' + elegido.id), api('/api/pagos')]);
+    pintar();
+  } catch (err) {
+    mostrarError('#vista', err);
+  }
+}
+
+if (usuario) cargar(params().get('id'));
+</script>
+</body>
+</html>

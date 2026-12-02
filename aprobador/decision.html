@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Crédito Ágil</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../css/app.css">
+</head>
+<body data-base="../">
+<div class="app">
+  <aside class="sidebar" id="sidebar"></aside>
+  <main class="main">
+    <header class="topbar" id="topbar"></header>
+    <div class="content">
+      <div id="vista"><div class="loading">Cargando expediente…</div></div>
+    </div>
+  </main>
+</div>
+
+<script src="https://unpkg.com/lucide@latest/dist/umd/lucide.min.js"></script>
+<script src="../js/config.js"></script>
+<script src="../js/api.js"></script>
+<script src="../js/ui.js"></script>
+<script>
+const sesionActual = Auth.usuario();
+const esGerencia = !!sesionActual && sesionActual.rol === 'ROLE_ADMIN';
+const usuario = iniciarPagina({ rol: ['ROLE_APROBADOR', 'ROLE_ADMIN'], activo: esGerencia ? 'gerencia' : 'panel',
+  titulo: 'Decisión de crédito', subtitulo: esGerencia ? 'Nivel Gerencia' : 'Sesión de comité' });
+const $ = id => document.getElementById(id);
+const id = params().get('id');
+let detalle = null;
+
+function htmlTrazabilidad(d) {
+  const s = d.solicitud;
+  const e = d.evaluacion;
+  const a = d.analisis[0];
+  const pasos = [
+    ['file-plus-2', 'Solicitud registrada', 'El cliente creó la solicitud y autorizó la consulta crediticia.', s.fechaSolicitud, true],
+    ['database', 'Fuentes consultadas', 'Reportes simulados SBS y Buró incorporados al expediente.', e && e.reporteSbs ? e.reporteSbs.fechaConsulta : null, !!e],
+    ['clipboard-check', 'Evaluación completada', e ? `${e.evaluadoPor} obtuvo ${e.nivelRiesgo.replace('_', ' ').toLowerCase()} (${e.puntaje} pts).` : 'Pendiente', e ? e.fechaEvaluacion : null, !!e],
+    ['message-square', 'Análisis del analista', a ? `${a.analista} emitió: ${a.recomendacion.replace('_', ' ').toLowerCase()}.` : 'Pendiente', a ? a.fecha : null, !!a],
+    ['gavel', d.decision ? 'Decisión registrada' : 'Pendiente de decisión',
+      d.decision ? `${d.decision.aprobador}: ${d.decision.decision}.` : 'Asignada al comité de crédito para resolución final.', d.decision ? d.decision.fecha : null, !!d.decision]
+  ];
+  return `<ul class="trace">${pasos.map(([ic, t, p, f, on]) =>
+    `<li><span class="ico ${on ? 'on' : ''}">${icono(ic)}</span><div><strong>${esc(t)}</strong><p>${esc(p)}</p></div><time>${f ? fechaHora(f) : 'Ahora'}</time></li>`).join('')}</ul>`;
+}
+
+function htmlPerfilRiesgo(e) {
+  if (!e) return `<section class="card"><div class="card-head"><h2>Perfil de riesgo</h2></div>${vacio('activity', 'Sin evaluación', 'La solicitud no tiene evaluación de riesgo.')}</section>`;
+  const r = RIESGOS[e.nivelRiesgo];
+  const fondo = { FAVORABLE: '#ecfbf1', INTERMEDIO: '#fff8e6', DESFAVORABLE: '#fef1f1' };
+  const colorTxt = { FAVORABLE: 'txt-green', INTERMEDIO: 'txt-amber', DESFAVORABLE: 'txt-red' };
+  return `<section class="card">
+    <div class="card-head"><h2>Perfil de riesgo</h2></div>
+    <div class="row between" style="align-items:flex-end">
+      <div><small class="txt-muted" style="font-weight:600">Riesgo calculado</small><div style="font-size:30px;font-weight:800;color:${r.color}">${r.texto}</div></div>
+      <div style="text-align:right"><strong style="font-size:24px">${e.puntaje}</strong><br><small class="txt-muted">puntaje / 100</small></div>
+    </div>
+    <div class="progress" style="margin:10px 0 6px;height:10px"><span style="width:${Math.max(e.puntaje, 3)}%;background:${r.color}"></span></div>
+    <p class="txt-muted" style="font-size:12px;margin-bottom:12px">Calculado con calificación crediticia, días de atraso, ratio cuota/ingreso, capacidad de pago y score del Buró.</p>
+    ${e.reglas.map(x => `<div class="row between" style="background:${fondo[x.resultado]};border-radius:10px;padding:10px 12px;margin-bottom:8px;font-size:13px">
+      <span>${esc(x.nombre)}</span><strong class="${colorTxt[x.resultado]}">${esc(x.valorObservado.split(' (')[0])}</strong></div>`).join('')}
+  </section>`;
+}
+
+function htmlFormulario(s) {
+  const soloRechazo = s.estado === 'NO_RECOMENDADA';
+  return `<section class="card">
+    <div class="card-head"><div><h2>Registrar decisión ${esGerencia ? 'de Gerencia' : 'del comité'}</h2><p>La justificación quedará asociada al expediente</p></div></div>
+    <form id="form-decision" class="stack" style="gap:12px" novalidate>
+      <div class="field">
+        <div class="row between"><label for="justificacion">Justificación de la decisión</label><small class="txt-red" style="font-weight:700">Obligatoria</small></div>
+        <textarea class="input" id="justificacion" maxlength="500" placeholder="Explica el motivo de la decisión (mínimo 30 caracteres)"></textarea>
+        <small class="help" id="contador">Mínimo 30 caracteres · 0/500</small>
+      </div>
+      <label class="check" style="background:#eef4ff;border-radius:10px;padding:10px 12px">
+        <input type="checkbox" id="declaro">Declaro haber revisado la solicitud, la evaluación del analista y las fuentes simuladas del expediente.</label>
+      ${soloRechazo ? `<div class="alert alert-warn">${icono('info')}<span>La solicitud no fue recomendada por el analista: el comité solo puede confirmar el rechazo.</span></div>` : ''}
+      <div id="errores"></div>
+      <div class="two" style="gap:10px">
+        <button type="button" class="btn btn-danger" data-decision="RECHAZADA">${icono('circle-x')}Rechazar</button>
+        <button type="button" class="btn btn-success" data-decision="APROBADA" ${soloRechazo ? 'disabled' : ''}>${icono('circle-check')}Aprobar</button>
+      </div>
+      <p class="txt-muted" style="font-size:12px;text-align:center">Esta acción registrará fecha, hora y responsable.</p>
+    </form>
+  </section>`;
+}
+
+function pintar() {
+  const d = detalle;
+  const s = d.solicitud;
+  const c = d.cliente;
+  const e = d.evaluacion;
+  const a = d.analisis[0];
+  const nombre = c.nombres + ' ' + c.apellidos;
+  const enEtapa = ['RECOMENDADA', 'NO_RECOMENDADA'].includes(s.estado);
+  // El backend solo da la acción al nivel que corresponde según el rango de montos del comité
+  const pendiente = enEtapa && d.accionesPermitidas.includes('RECHAZAR');
+  const deOtroNivel = enEtapa && !pendiente;
+  const recColor = !a ? 'alert-info' : a.recomendacion === 'RECOMENDAR' ? 'alert-success' : a.recomendacion === 'OBSERVAR' ? 'alert-warn' : 'alert-danger';
+
+  $('vista').innerHTML = `
+    <div class="row between">
+      <span class="txt-muted" style="font-size:13px"><a href="panel.html">${esGerencia ? 'Decisiones de Gerencia' : 'Comité de crédito'}</a> › <strong style="color:var(--ink)">${esc(s.codigo)}</strong></span>
+      ${badge(s.estado)}
+    </div>
+    <div class="split" style="margin-top:16px">
+      <div class="stack">
+        <section class="card">
+          <div class="card-head"><div><h2>Resumen de solicitud</h2><p>Información presentada por el cliente</p></div></div>
+          <div class="row between" style="margin-bottom:16px">
+            <div class="row"><span class="avatar lg">${esc(iniciales(nombre))}</span>
+              <div><strong style="font-size:17px">${esc(nombre)}</strong><br><small class="txt-muted">DNI ${esc(c.dni)} · ${esc(c.ocupacion || 'Ocupación no registrada')}</small></div></div>
+            ${badge(null, ['Identidad registrada', 'b-green'])}
+          </div>
+          <div class="facts">
+            <div class="fact"><small>Monto solicitado</small><strong>${soles(s.monto)}</strong></div>
+            <div class="fact"><small>Plazo</small><strong>${s.plazoMeses} meses</strong></div>
+            <div class="fact"><small>Cuota estimada</small><strong>${soles(s.cuotaEstimada)}</strong></div>
+            <div class="fact"><small>Motivo</small><strong>${esc(s.motivo)}</strong></div>
+          </div>
+        </section>
+        <section class="card">
+          <div class="card-head"><div><h2>Evaluación del analista</h2><p>${a ? 'Recomendación emitida el ' + fechaHora(a.fecha) : 'Sin análisis registrado'}</p></div></div>
+          ${a ? `<div class="alert ${recColor}">${icono(a.recomendacion === 'RECOMENDAR' ? 'thumbs-up' : 'thumbs-down')}
+              <div><strong style="font-size:16px">${esc(a.recomendacion.replace('_', ' '))}</strong><br>${esc(a.analista)}</div></div>
+            <p style="margin:14px 0;font-style:italic">“${esc(a.observaciones)}”</p>` : ''}
+          ${e ? `<div class="facts">
+              <div class="fact"><small>Capacidad disponible</small><strong>${soles(e.capacidadPago)}</strong></div>
+              <div class="fact"><small>Ratio cuota / ingreso</small><strong>${e.ratioCuotaIngreso}%</strong></div>
+              <div class="fact"><small>Reglas cumplidas</small><strong>${e.reglasCumplidas} de ${e.totalReglas}</strong></div>
+            </div>
+            <div class="row" style="margin-top:14px"><span class="chip">${icono('database')}SBS · SIMULADO</span><span class="chip">${icono('database')}Buró · SIMULADO</span>
+              <small class="txt-muted">Consultas académicas simuladas</small></div>` : ''}
+        </section>
+        <section class="card"><div class="card-head"><div><h2>Documentos de sustento</h2><p>Boleta de pago y recibo de luz verificados por el analista</p></div></div>
+          <div id="documentos"></div></section>
+        <section class="card"><div class="card-head"><div><h2>Trazabilidad de la solicitud</h2><p>Registro auditable del proceso</p></div></div>${htmlTrazabilidad(d)}</section>
+      </div>
+      <div class="stack">
+        ${pendiente ? `<section class="card">
+            <div class="card-head"><div><h2>Decisión requerida</h2><p>La solicitud espera resolución del comité</p></div></div>
+            <div class="alert alert-warn">${icono('clock')}<div><strong>${hace(s.fechaActualizacion).replace('Hace ', '')} en espera</strong><br>Meta de decisión: 6 horas</div></div>
+            <div class="kv" style="margin-top:10px"><span>Analista responsable</span><strong>${esc(a ? a.analista : '—')}</strong></div>
+          </section>` : ''}
+        ${htmlPerfilRiesgo(e)}
+        ${pendiente ? htmlFormulario(s) : d.decision ? `<section class="card">
+            <div class="card-head"><h2>Decisión registrada</h2>${badge(d.decision.decision)}</div>
+            <p style="font-style:italic;margin-bottom:10px">“${esc(d.decision.justificacion)}”</p>
+            <div class="kv"><span>Responsable</span><strong>${esc(d.decision.aprobador)}</strong></div>
+            <div class="kv"><span>Fecha</span><strong>${fechaHora(d.decision.fecha)}</strong></div>
+          </section>` : `<section class="card">${deOtroNivel
+            ? vacio('scale', 'Fuera de tu rango de aprobación', esGerencia ? 'Este monto está dentro del rango del comité: lo decide un Aprobador.' : 'Este monto supera el rango del comité: lo decide Gerencia (Administrador).')
+            : vacio('info', 'Sin decisión pendiente', 'Esta solicitud no está en etapa de comité.')}</section>`}
+      </div>
+    </div>`;
+
+  panelDocumentos('#documentos', d.documentos, { modo: 'lectura' });
+  if (pendiente) {
+    $('justificacion').addEventListener('input', () =>
+      $('contador').textContent = `Mínimo 30 caracteres · ${$('justificacion').value.length}/500`);
+    document.querySelectorAll('[data-decision]').forEach(b => b.addEventListener('click', () => decidir(b)));
+  }
+  iconos();
+}
+
+async function decidir(boton) {
+  const decision = boton.dataset.decision;
+  const justificacion = $('justificacion').value.trim();
+  $('errores').innerHTML = '';
+  if (justificacion.length < 30 || !$('declaro').checked) {
+    mostrarError('#errores', new ApiError(400, { error: 'Escribe una justificación de al menos 30 caracteres y marca la declaración de revisión.' }));
+    return;
+  }
+  const aprobar = decision === 'APROBADA';
+  const ok = await confirmar({
+    titulo: aprobar ? '¿Aprobar la solicitud?' : '¿Rechazar la solicitud?',
+    html: `<p class="txt-muted">${esc(detalle.solicitud.codigo)} · ${soles(detalle.solicitud.monto)}. La decisión quedará registrada en la auditoría.</p>`,
+    textoConfirmar: aprobar ? 'Aprobar' : 'Rechazar',
+    claseConfirmar: aprobar ? 'btn-success' : 'btn-danger'
+  });
+  if (!ok) return;
+  try {
+    await conCarga(boton, 'Registrando…', () => api(`/api/solicitudes/${id}/decision`, { method: 'POST', body: { decision, justificacion } }));
+    toast(aprobar ? 'Solicitud aprobada' : 'Solicitud rechazada', 'ok');
+    cargar();
+  } catch (err) {
+    mostrarError('#errores', err);
+  }
+}
+
+async function cargar() {
+  if (!id) {
+    $('vista').innerHTML = `<section class="card">${vacio('inbox', 'Selecciona una solicitud', 'Vuelve al panel del comité y elige una solicitud.', '<a class="btn btn-outline btn-sm" style="margin-top:12px" href="panel.html">Ir al panel</a>')}</section>`;
+    iconos();
+    return;
+  }
+  try {
+    detalle = await api('/api/solicitudes/' + id);
+    pintar();
+  } catch (err) {
+    mostrarError('#vista', err);
+  }
+}
+
+if (usuario) cargar();
+</script>
+</body>
+</html>

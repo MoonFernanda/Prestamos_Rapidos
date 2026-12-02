@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Crédito Ágil</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../css/app.css">
+</head>
+<body data-base="../">
+<div class="app">
+  <aside class="sidebar" id="sidebar"></aside>
+  <main class="main">
+    <header class="topbar" id="topbar"></header>
+    <div class="content">
+      <div class="kpis" id="kpis"><div class="loading">Cargando…</div></div>
+      <div id="alerta"></div>
+      <section class="card flush">
+        <div class="card-head">
+          <div><h2 id="titulo-lista">Solicitudes recomendadas pendientes</h2><p id="sub-lista">Priorizadas por nivel de riesgo y antigüedad de espera</p></div>
+          <button class="btn btn-outline btn-sm" id="btn-agenda"><i data-lucide="file-down"></i>Descargar agenda</button>
+        </div>
+        <div class="filters">
+          <div class="input-icon"><i data-lucide="search"></i><input class="input" id="buscar" placeholder="Buscar solicitud o solicitante" aria-label="Buscar solicitud o solicitante"></div>
+          <select class="input" id="orden" aria-label="Ordenar la lista">
+            <option value="riesgo">Mayor riesgo primero</option>
+            <option value="espera">Mayor espera primero</option>
+            <option value="monto">Mayor monto primero</option>
+          </select>
+        </div>
+        <div class="table-wrap">
+          <table class="table">
+            <thead><tr><th>Prior.</th><th>Solicitud</th><th>Solicitante</th><th class="num">Monto</th><th>Espera</th><th>Riesgo</th><th>Estado</th><th>Acción</th></tr></thead>
+            <tbody id="tbody"><tr><td colspan="8" class="loading">Cargando…</td></tr></tbody>
+          </table>
+        </div>
+        <div class="table-foot"><span id="info"></span>
+          <span class="row" style="gap:12px"><span class="row" style="gap:4px"><i class="sem-R" style="width:8px;height:8px;border-radius:50%;display:block"></i>Alto</span>
+          <span class="row" style="gap:4px"><i class="sem-A" style="width:8px;height:8px;border-radius:50%;display:block"></i>Medio</span>
+          <span class="row" style="gap:4px"><i class="sem-V" style="width:8px;height:8px;border-radius:50%;display:block"></i>Bajo</span></span>
+        </div>
+      </section>
+    </div>
+  </main>
+</div>
+
+<script src="https://unpkg.com/lucide@latest/dist/umd/lucide.min.js"></script>
+<script src="../js/config.js"></script>
+<script src="../js/api.js"></script>
+<script src="../js/ui.js"></script>
+<script>
+const decididas = params().get('vista') === 'decididas';
+// Página compartida: Comité (Aprobador) y Gerencia (Administrador). Cada nivel decide su rango de montos.
+const sesionActual = Auth.usuario();
+const esGerencia = !!sesionActual && sesionActual.rol === 'ROLE_ADMIN';
+const MI_NIVEL = esGerencia ? 'GERENCIA' : 'COMITE';
+const usuario = iniciarPagina({
+  rol: ['ROLE_APROBADOR', 'ROLE_ADMIN'], activo: esGerencia ? 'gerencia' : (decididas ? 'decididas' : 'panel'),
+  titulo: esGerencia ? 'Decisiones de Gerencia' : (decididas ? 'Decisiones del comité' : 'Comité de crédito'),
+  subtitulo: esGerencia ? 'Solicitudes recomendadas que superan el rango del comité'
+    : (decididas ? 'Solicitudes aprobadas y rechazadas' : 'Revisa las recomendaciones y registra la decisión final')
+});
+let politica = null;
+const nivelDe = s => politica ? nivelAprobacion(politica, s.monto) : MI_NIVEL;
+const $ = id => document.getElementById(id);
+const PESO_RIESGO = { RIESGO_ALTO: 3, RIESGO_MEDIO: 2, RIESGO_BAJO: 1 };
+const PENDIENTES = ['RECOMENDADA', 'NO_RECOMENDADA'];
+const DECIDIDAS = ['APROBADA', 'RECHAZADA', 'DESEMBOLSADA'];
+let todas = [];
+
+if (decididas) {
+  $('titulo-lista').textContent = 'Solicitudes decididas';
+  $('sub-lista').textContent = 'Historial de decisiones registradas por el comité';
+}
+
+function lista() {
+  const t = $('buscar').value.trim().toLowerCase();
+  const base = todas.filter(s => (decididas ? DECIDIDAS : PENDIENTES).includes(s.estado))
+    .filter(s => decididas || nivelDe(s) === MI_NIVEL)   // pendientes: solo las de mi rango de montos
+    .filter(s => !t || s.codigo.toLowerCase().includes(t) || s.clienteNombre.toLowerCase().includes(t) || s.clienteDni.includes(t));
+  const orden = $('orden').value;
+  return base.sort((a, b) => {
+    if (orden === 'monto') return b.monto - a.monto;
+    if (orden === 'espera') return aFecha(a.fechaActualizacion) - aFecha(b.fechaActualizacion);
+    return (PESO_RIESGO[b.nivelRiesgo] || 0) - (PESO_RIESGO[a.nivelRiesgo] || 0)
+      || (b.puntajeRiesgo || 0) - (a.puntajeRiesgo || 0)
+      || aFecha(a.fechaActualizacion) - aFecha(b.fechaActualizacion);
+  });
+}
+
+function pintarTabla() {
+  const filas = lista();
+  const prioColor = { RIESGO_ALTO: 'b-red', RIESGO_MEDIO: 'b-amber', RIESGO_BAJO: 'b-green' };
+  $('tbody').innerHTML = filas.length ? filas.map((s, i) => {
+    const horas = (Date.now() - aFecha(s.fechaActualizacion)) / 3600000;
+    return `<tr>
+      <td><span class="badge sin-punto ${prioColor[s.nivelRiesgo] || 'b-gray'}">${i + 1}</span></td>
+      <td><strong>${esc(s.codigo)}</strong></td>
+      <td><strong>${esc(s.clienteNombre)}</strong><span class="cell-sub">DNI ${esc(s.clienteDni)}</span></td>
+      <td class="num"><strong>${soles(s.monto)}</strong><span class="cell-sub">${badge(null, NIVELES_APROBACION[nivelDe(s)])}</span></td>
+      <td><span class="${horas > 4 && !decididas ? 'txt-red' : 'txt-muted'}">${hace(s.fechaActualizacion)}</span></td>
+      <td>${badgeRiesgo(s.nivelRiesgo, s.puntajeRiesgo)}</td>
+      <td>${badge(s.estado)}</td>
+      <td><a href="decision.html?id=${s.id}">${decididas ? 'Ver' : 'Decidir'} ${icono('arrow-right')}</a></td></tr>`;
+  }).join('') : `<tr><td colspan="8">${vacio('inbox', decididas ? 'Sin decisiones registradas' : 'No hay solicitudes pendientes de decisión',
+    decididas ? 'Las solicitudes aprobadas o rechazadas aparecerán aquí.' : 'Cuando un analista recomiende una solicitud aparecerá en esta lista.')}</td></tr>`;
+  $('info').textContent = `Mostrando ${filas.length} solicitudes`;
+  iconos();
+}
+
+function pintarKpis() {
+  const pend = todas.filter(s => PENDIENTES.includes(s.estado));
+  const monto = pend.reduce((a, s) => a + Number(s.monto), 0);
+  const aprobadas = todas.filter(s => ['APROBADA', 'DESEMBOLSADA'].includes(s.estado)).length;
+  const rechazadas = todas.filter(s => s.estado === 'RECHAZADA').length;
+  const decid = aprobadas + rechazadas;
+  const demoradas = pend.filter(s => (Date.now() - aFecha(s.fechaActualizacion)) > 4 * 3600000).length;
+  $('kpis').innerHTML = `
+    <div class="kpi"><div class="kpi-label">Pendientes de decisión</div><div class="kpi-icon tint-amber">${icono('gavel')}</div>
+      <div class="kpi-value">${pend.length}</div><div class="kpi-hint">${pend.filter(s => s.estado === 'NO_RECOMENDADA').length} no recomendadas</div></div>
+    <div class="kpi"><div class="kpi-label">Monto por decidir</div><div class="kpi-icon tint-teal">${icono('banknote')}</div>
+      <div class="kpi-value">${solesCorto(monto)}</div><div class="kpi-hint">Ticket promedio: ${pend.length ? soles(monto / pend.length) : '—'}</div></div>
+    <div class="kpi"><div class="kpi-label">Aprobadas</div><div class="kpi-icon tint-green">${icono('circle-check')}</div>
+      <div class="kpi-value">${aprobadas}</div><div class="kpi-hint">${decid ? Math.round(aprobadas * 1000 / decid) / 10 : 0}% de las decisiones</div></div>
+    <div class="kpi"><div class="kpi-label">Rechazadas</div><div class="kpi-icon tint-red">${icono('circle-x')}</div>
+      <div class="kpi-value">${rechazadas}</div><div class="kpi-hint">Meta institucional: decidir en menos de 6 h</div></div>`;
+  $('alerta').innerHTML = demoradas && !decididas
+    ? `<div class="alert alert-warn">${icono('triangle-alert')}<span class="grow"><strong>${demoradas} solicitud(es)</strong> superan las 4 horas en espera de decisión.</span></div>` : '';
+  iconos();
+}
+
+$('buscar').addEventListener('input', pintarTabla);
+$('orden').addEventListener('change', pintarTabla);
+$('btn-agenda').addEventListener('click', () => descargarCSV(decididas ? 'decisiones.csv' : 'agenda-comite.csv', [
+  ['Prioridad', 'Solicitud', 'Solicitante', 'DNI', 'Monto', 'Riesgo', 'Puntaje', 'Estado', 'Desde'],
+  ...lista().map((s, i) => [i + 1, s.codigo, s.clienteNombre, s.clienteDni, s.monto, s.nivelRiesgo || '', s.puntajeRiesgo ?? '', s.estado, s.fechaActualizacion])
+]));
+
+async function cargar() {
+  try {
+    [todas, politica] = await Promise.all([api('/api/solicitudes'), politicaCredito()]);
+    const deOtroNivel = todas.filter(s => PENDIENTES.includes(s.estado) && nivelDe(s) !== MI_NIVEL).length;
+    if (!decididas) {
+      $('alerta').innerHTML = `<div class="alert alert-info" style="margin-bottom:16px">${icono('scale')}<span>
+        <strong>Rango del comité: ${soles(politica.comiteMontoMinimo)} a ${soles(politica.comiteMontoMaximo)}.</strong>
+        Los montos mayores los decide Gerencia (Administrador).
+        ${deOtroNivel ? ` Hay ${deOtroNivel} solicitud(es) pendiente(s) que corresponden a ${esGerencia ? 'el comité' : 'Gerencia'}.` : ''}</span></div>`;
+      $('titulo-lista').textContent = esGerencia ? 'Solicitudes sobre el rango del comité' : 'Solicitudes recomendadas en el rango del comité';
+    }
+    pintarKpis();
+    pintarTabla();
+  } catch (err) {
+    mostrarError('#kpis', err);
+  }
+}
+
+if (usuario) cargar();
+</script>
+</body>
+</html>

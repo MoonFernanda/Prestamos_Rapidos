@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Crédito Ágil</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../css/app.css">
+</head>
+<body data-base="../">
+<div class="app">
+  <aside class="sidebar" id="sidebar"></aside>
+  <main class="main">
+    <header class="topbar" id="topbar"></header>
+    <div class="content">
+      <div class="kpis" id="kpis"><div class="loading">Cargando…</div></div>
+      <div id="alerta"></div>
+      <div class="split">
+        <div class="stack">
+          <section class="card">
+            <div class="card-head"><div><h2>Operaciones prioritarias</h2><p>Pendientes que requieren acción administrativa</p></div><small class="txt-muted" id="actualizado"></small></div>
+            <div class="tiles" id="tiles"></div>
+          </section>
+          <section class="card">
+            <div class="card-head"><div><h2>Solicitudes por estado</h2><p>Distribución actual del flujo de crédito</p></div></div>
+            <div id="por-estado"></div>
+          </section>
+          <section class="card">
+            <div class="card-head"><div><h2>Actividad reciente</h2><p>Acciones relevantes del equipo y del sistema</p></div>
+              <a class="btn btn-outline btn-sm" href="auditoria.html"><i data-lucide="external-link"></i>Ver auditoría</a></div>
+            <div id="actividad"></div>
+          </section>
+        </div>
+        <div class="stack">
+          <section class="card">
+            <div class="card-head"><h2>Accesos de administración</h2></div>
+            <a class="list-item" href="reportes.html"><span class="ico-box"><i data-lucide="chart-column"></i></span><span class="grow"><strong>Reportes gerenciales</strong><small>Gráficos, filtros por fecha y exportación</small></span><i data-lucide="chevron-right"></i></a>
+            <a class="list-item" href="usuarios.html"><span class="ico-box"><i data-lucide="users"></i></span><span class="grow"><strong>Usuarios y roles</strong><small>Gestionar cuentas y permisos</small></span><i data-lucide="chevron-right"></i></a>
+            <a class="list-item" href="desembolsos.html"><span class="ico-box"><i data-lucide="send"></i></span><span class="grow"><strong>Desembolsos</strong><small>Confirmar préstamos aprobados</small></span><i data-lucide="chevron-right"></i></a>
+            <a class="list-item" href="prestamos.html"><span class="ico-box"><i data-lucide="landmark"></i></span><span class="grow"><strong>Préstamos y pagos</strong><small>Consultar la operación completa</small></span><i data-lucide="chevron-right"></i></a>
+            <a class="list-item" href="auditoria.html"><span class="ico-box"><i data-lucide="shield-check"></i></span><span class="grow"><strong>Auditoría</strong><small>Revisar trazabilidad de acciones</small></span><i data-lucide="chevron-right"></i></a>
+          </section>
+          <section class="card">
+            <div class="card-head"><div><h2>Salud de integraciones</h2><p>Servicios externos simulados</p></div><span class="badge b-purple sin-punto">Datos ficticios</span></div>
+            <div id="integraciones"></div>
+          </section>
+        </div>
+      </div>
+    </div>
+  </main>
+</div>
+
+<script src="https://unpkg.com/lucide@latest/dist/umd/lucide.min.js"></script>
+<script src="../js/config.js"></script>
+<script src="../js/api.js"></script>
+<script src="../js/ui.js"></script>
+<script>
+const usuario = iniciarPagina({ rol: 'ROLE_ADMIN', activo: 'panel', titulo: 'Panel de administración', subtitulo: 'Vista operativa y estado general de Crédito Ágil' });
+const $ = id => document.getElementById(id);
+const ICONO_ACCION = { DESEMBOLSO: 'send', ROL_ASIGNADO: 'user-cog', PAGO_CUOTA: 'credit-card', LOGIN: 'log-in', EVALUACION_RIESGO: 'activity', APROBACION: 'circle-check', RECHAZO: 'circle-x' };
+
+function ultimaDe(eventos, acciones) {
+  return eventos.find(e => acciones.includes(e.accion));
+}
+
+async function cargar() {
+  try {
+    const [r, aprobadas, prestamos, pagos, auditoria] = await Promise.all([
+      api('/api/admin/resumen'), api('/api/solicitudes?estado=APROBADA'), api('/api/prestamos'),
+      api('/api/pagos'), api('/api/admin/auditoria?tamanio=100')
+    ]);
+    const montoPorDesembolsar = aprobadas.reduce((a, s) => a + Number(s.monto), 0);
+    const saldo = prestamos.filter(p => p.estado === 'VIGENTE').reduce((a, p) => a + Number(p.saldoPendiente), 0);
+    const exitosos = pagos.filter(p => p.estado === 'EXITOSO').length;
+    const fallidos = pagos.filter(p => p.estado === 'FALLIDO');
+    const eventos = auditoria.contenido;
+
+    $('kpis').innerHTML = `
+      <div class="kpi"><div class="kpi-label">Usuarios</div><div class="kpi-icon tint-teal">${icono('users')}</div>
+        <div class="kpi-value">${r.usuarios}</div><div class="kpi-hint txt-teal">${r.clientes} clientes</div></div>
+      <div class="kpi"><div class="kpi-label">Por desembolsar</div><div class="kpi-icon tint-amber">${icono('send')}</div>
+        <div class="kpi-value">${r.aprobadas}</div><div class="kpi-hint txt-amber">${soles(montoPorDesembolsar)} aprobados</div></div>
+      <div class="kpi"><div class="kpi-label">Préstamos activos</div><div class="kpi-icon tint-teal">${icono('landmark')}</div>
+        <div class="kpi-value">${r.prestamosVigentes}</div><div class="kpi-hint txt-teal">${solesCorto(saldo)} de saldo</div></div>
+      <div class="kpi"><div class="kpi-label">Pagos registrados</div><div class="kpi-icon tint-green">${icono('credit-card')}</div>
+        <div class="kpi-value">${pagos.length}</div><div class="kpi-hint">${exitosos} exitosos · ${fallidos.length} fallidos</div></div>
+      <div class="kpi"><div class="kpi-label">Integraciones</div><div class="kpi-icon tint-purple">${icono('plug')}</div>
+        <div class="kpi-value">3 / 3</div><div class="kpi-hint" style="color:var(--purple)">Operativas · simuladas</div></div>`;
+
+    $('alerta').innerHTML = fallidos.length
+      ? `<div class="alert alert-warn">${icono('triangle-alert')}<span class="grow">${fallidos.length} pago(s) requieren revisión · La pasarela simulada devolvió estado FALLIDA.</span><a href="prestamos.html">Revisar ahora</a></div>` : '';
+
+    $('actualizado').textContent = 'Actualizado ' + new Date().toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit' });
+    $('tiles').innerHTML = `
+      <a class="tile tint-amber" href="desembolsos.html"><b>${r.aprobadas}</b><strong>Desembolsos pendientes</strong><small>${soles(montoPorDesembolsar)}</small></a>
+      <a class="tile tint-red" href="prestamos.html"><b>${fallidos.length}</b><strong>Pagos con falla</strong><small>${soles(fallidos.reduce((a, p) => a + Number(p.monto), 0))}</small></a>
+      <a class="tile tint-blue" href="auditoria.html"><b>${r.pendientes + r.enEvaluacion + r.observadas}</b><strong>Solicitudes en análisis</strong><small>${r.pendientes} pendientes · ${r.observadas} observadas</small></a>`;
+
+    const estados = [['PENDIENTE', r.pendientes], ['EN_EVALUACION', r.enEvaluacion], ['OBSERVADA', r.observadas], ['RECOMENDADA', r.recomendadas],
+      ['NO_RECOMENDADA', r.noRecomendadas], ['APROBADA', r.aprobadas], ['RECHAZADA', r.rechazadas], ['DESEMBOLSADA', r.desembolsadas]];
+    const max = Math.max(1, ...estados.map(e => e[1]));
+    $('por-estado').innerHTML = estados.map(([e, n]) =>
+      `<div class="bar-row"><span>${ESTADOS[e][0]}</span><div class="progress"><span style="width:${n * 100 / max}%"></span></div><strong style="text-align:right">${n}</strong></div>`).join('');
+
+    $('actividad').innerHTML = eventos.length ? eventos.slice(0, 6).map(e => `
+      <div class="list-item"><span class="ico-box ${e.accion.includes('FALLID') ? 'tint-red' : ''}">${icono(ICONO_ACCION[e.accion] || 'history')}</span>
+        <span class="grow"><strong>${esc(e.descripcion)}</strong><small>${esc(e.usuario)} · ${hace(e.fecha)}</small></span></div>`).join('')
+      : vacio('history', 'Sin actividad', 'Las acciones del sistema aparecerán aquí.');
+
+    const integ = [
+      ['Buró de crédito', ultimaDe(eventos, ['CONSULTA_BURO'])],
+      ['SBS', ultimaDe(eventos, ['CONSULTA_SBS'])],
+      ['Pasarela de pagos', ultimaDe(eventos, ['DESEMBOLSO', 'PAGO_CUOTA', 'PAGO_FALLIDO', 'DESEMBOLSO_FALLIDO'])]
+    ];
+    $('integraciones').innerHTML = integ.map(([n, ev]) => `
+      <div class="list-item"><span class="grow"><strong class="row" style="gap:8px"><i class="sem-V" style="width:8px;height:8px;border-radius:50%;display:block"></i>${n}</strong>
+        <small>${ev ? 'Última operación ' + fechaHora(ev.fecha) : 'Sin operaciones registradas'}</small></span>
+        <strong class="txt-green" style="font-size:12.5px">Operativa</strong></div>`).join('');
+    iconos();
+  } catch (err) {
+    mostrarError('#kpis', err);
+  }
+}
+
+if (usuario) cargar();
+</script>
+</body>
+</html>

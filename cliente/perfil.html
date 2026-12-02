@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Crédito Ágil</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../css/app.css">
+</head>
+<body data-base="../">
+<div class="app">
+  <aside class="sidebar" id="sidebar"></aside>
+  <main class="main">
+    <header class="topbar" id="topbar"></header>
+    <div class="content">
+      <div class="tabs" role="tablist">
+        <button type="button" class="activo" data-ir="historial">Historial</button>
+        <button type="button" data-ir="datos">Datos personales y seguridad</button>
+      </div>
+      <div class="split">
+        <section class="card flush" id="historial">
+          <div class="card-head">
+            <div><h2>Mi historial</h2><p>Solicitudes, desembolsos y pagos asociados a tu cuenta</p></div>
+            <button class="btn btn-outline btn-sm" id="btn-exportar"><i data-lucide="download"></i>Exportar</button>
+          </div>
+          <div class="filters">
+            <div class="input-icon"><i data-lucide="search"></i><input class="input" id="buscar" placeholder="Buscar por código o referencia" aria-label="Buscar por código o referencia"></div>
+            <select class="input" id="tipo" aria-label="Filtrar por tipo">
+              <option value="">Todos los tipos</option><option>Solicitud</option><option>Desembolso</option><option>Pago</option>
+            </select>
+          </div>
+          <div class="table-wrap">
+            <table class="table">
+              <thead><tr><th>Tipo</th><th>Referencia</th><th>Fecha</th><th class="num">Monto</th><th>Estado</th><th>Detalle</th></tr></thead>
+              <tbody id="tbody"><tr><td colspan="6" class="loading">Cargando…</td></tr></tbody>
+            </table>
+          </div>
+          <div class="table-foot"><span id="info"></span><div id="pager"></div></div>
+        </section>
+
+        <div class="stack" id="datos">
+          <form class="card" id="form-perfil" novalidate>
+            <div class="card-head"><div><h2>Datos personales</h2><p>Solo puedes editar tu propio perfil</p></div><span id="verificado"></span></div>
+            <div class="row" style="margin-bottom:16px" id="cabecera-perfil"></div>
+            <div class="stack" style="gap:14px">
+              <div class="field"><label for="email">Correo electrónico</label>
+                <div class="input-icon"><i data-lucide="mail"></i><input class="input" id="email" readonly></div></div>
+              <div class="field"><label for="celular">Celular</label>
+                <div class="input-icon"><i data-lucide="phone"></i><input class="input" id="celular" inputmode="numeric" maxlength="9"></div></div>
+              <div class="field"><label for="direccion">Dirección</label>
+                <div class="input-icon"><i data-lucide="map-pin"></i><input class="input" id="direccion" maxlength="200"></div></div>
+              <div class="form-grid">
+                <div class="field"><label for="departamento">Departamento (Perú)</label>
+                  <select class="input" id="departamento"></select></div>
+                <div class="field"><label for="provincia">Provincia</label><input class="input" id="provincia" maxlength="60"></div>
+              </div>
+              <div class="field"><label for="distrito">Distrito</label><input class="input" id="distrito" maxlength="60"></div>
+              <div class="field"><label for="ocupacion">Ocupación</label>
+                <input class="input" id="ocupacion" maxlength="100"></div>
+              <div class="field"><label for="ingreso">Ingreso mensual (S/)</label>
+                <input class="input" id="ingreso" type="number" min="0" step="0.01"></div>
+              <div id="errores"></div>
+              <button class="btn btn-primary btn-block" id="btn-guardar" type="submit"><i data-lucide="save"></i>Guardar cambios</button>
+            </div>
+          </form>
+          <form class="card" id="form-cuenta" novalidate>
+            <div class="card-head"><div><h2>Cuenta para el desembolso</h2><p>Cuenta bancaria peruana en soles (PEN) a tu nombre</p></div>
+              <span id="estado-cuenta"></span></div>
+            <div class="field"><label for="cci">CCI · Código de Cuenta Interbancario (20 dígitos)</label>
+              <div class="input-icon"><i data-lucide="landmark"></i>
+                <input class="input" id="cci" inputmode="numeric" maxlength="23" placeholder="002-191-001234567890-12" autocomplete="off"></div>
+              <span class="help" id="banco-cci">Lo encuentras en tu app o banca por internet.</span></div>
+            <label class="check" style="margin-top:10px"><input type="checkbox" id="titularidad">
+              <span>Declaro que la cuenta está a mi nombre y es en soles</span></label>
+            <div id="errores-cuenta" style="margin-top:10px"></div>
+            <button class="btn btn-outline btn-block" id="btn-cuenta" type="submit" style="margin-top:10px"><i data-lucide="save"></i>Guardar cuenta</button>
+          </form>
+          <div class="alert alert-info"><i data-lucide="triangle-alert"></i><span><strong>Edición protegida</strong> · Para cambiar DNI, nombres o correo, solicita validación al soporte.</span></div>
+          <section class="card">
+            <div class="card-head"><div><h2>Mis verificaciones</h2><p>Identidad, ingresos y domicilio se revisan por separado</p></div>
+              <button class="btn btn-outline btn-sm" type="button" id="btn-reintentar" hidden><i data-lucide="refresh-cw"></i>Reintentar identidad</button></div>
+            <div id="verificaciones"><div class="loading">Cargando…</div></div>
+            <small class="txt-muted" style="display:block;margin-top:8px">Usamos tu DNI, ingresos y domicilio solo para evaluar tu solicitud de crédito (Ley N° 29733).</small>
+          </section>
+          <section class="card">
+            <div class="card-head"><h2>Seguridad</h2></div>
+            <div class="kv"><span>Último acceso</span><strong id="ultimo-acceso">—</strong></div>
+            <button class="btn btn-outline btn-block" id="btn-password" type="button" style="margin-top:12px"><i data-lucide="key-round"></i>Cambiar contraseña</button>
+          </section>
+        </div>
+      </div>
+    </div>
+  </main>
+</div>
+
+<script src="https://unpkg.com/lucide@latest/dist/umd/lucide.min.js"></script>
+<script src="../js/config.js"></script>
+<script src="../js/api.js"></script>
+<script src="../js/ui.js"></script>
+<script>
+const usuario = iniciarPagina({ rol: 'ROLE_CLIENTE', activo: 'perfil', titulo: 'Historial y perfil', subtitulo: 'Consulta tus movimientos y administra tus datos de forma segura' });
+const $ = id => document.getElementById(id);
+let movimientos = [];
+let pagina = 1;
+
+document.querySelectorAll('[data-ir]').forEach(b => b.addEventListener('click', () => {
+  document.querySelectorAll('[data-ir]').forEach(x => x.classList.toggle('activo', x === b));
+  $(b.dataset.ir).scrollIntoView({ behavior: 'smooth', block: 'start' });
+}));
+
+function filtrados() {
+  const texto = $('buscar').value.trim().toLowerCase();
+  const tipo = $('tipo').value;
+  return movimientos.filter(m => (!tipo || m.tipo === tipo) && (!texto || m.referencia.toLowerCase().includes(texto)));
+}
+
+function pintarTabla() {
+  const lista = filtrados();
+  const pag = paginar(lista, pagina, 8);
+  pagina = pag.pagina;
+  $('tbody').innerHTML = pag.items.length ? pag.items.map(m => `
+    <tr><td>${m.tipo}</td><td><strong>${esc(m.referencia)}</strong></td><td>${fecha(m.fecha)}</td>
+      <td class="num">${soles(m.monto)}</td><td>${badge(m.estado)}</td><td><a href="${m.enlace}">Ver detalle</a></td></tr>`).join('')
+    : `<tr><td colspan="6">${vacio('history', 'Sin movimientos', 'No hay registros que coincidan con el filtro.')}</td></tr>`;
+  $('info').textContent = lista.length + ' movimientos';
+  $('pager').innerHTML = htmlPager(pag);
+  iconos();
+}
+
+$('buscar').addEventListener('input', () => { pagina = 1; pintarTabla(); });
+$('tipo').addEventListener('change', () => { pagina = 1; pintarTabla(); });
+alPaginar('#pager', n => { pagina = n; pintarTabla(); });
+$('btn-exportar').addEventListener('click', () => descargarCSV('mi-historial.csv', [
+  ['Tipo', 'Referencia', 'Fecha', 'Monto', 'Estado'],
+  ...filtrados().map(m => [m.tipo, m.referencia, m.fecha, m.monto, m.estado])
+]));
+$('btn-password').addEventListener('click', () =>
+  toast('Función simulada: el cambio de contraseña no está disponible en el prototipo académico.'));
+
+function pintarPerfil(c) {
+  const nombre = c.nombres + ' ' + c.apellidos;
+  $('cabecera-perfil').innerHTML = `<span class="avatar lg">${esc(iniciales(nombre))}</span>
+    <div><strong style="font-size:16px">${esc(nombre)}</strong><br><small class="txt-muted">DNI ${enmascarar(c.dni)} · Cliente ${esc(c.codigo)}</small></div>`;
+  $('verificado').innerHTML = c.consentimientoDatos ? badge(null, ['Verificado', 'b-green']) : badge(null, ['Sin verificar', 'b-amber']);
+  $('email').value = c.email;
+  $('celular').value = c.celular;
+  $('direccion').value = c.direccion || '';
+  $('ocupacion').value = c.ocupacion || '';
+  $('ingreso').value = c.ingresoMensual;
+  llenarDepartamentos($('departamento'), c.departamento).catch(() => {});
+  $('provincia').value = c.provincia || '';
+  $('distrito').value = c.distrito || '';
+  $('estado-cuenta').innerHTML = c.cciEnmascarado
+    ? badge(null, ['Registrada', 'b-green']) + `<br><small class="txt-muted">${esc(c.bancoDesembolso)} · ${esc(c.cciEnmascarado)}</small>`
+    : badge(null, ['Pendiente', 'b-amber']);
+  $('ultimo-acceso').textContent = fechaHora(c.ultimoAcceso);
+}
+
+$('form-perfil').addEventListener('submit', async e => {
+  e.preventDefault();
+  $('errores').innerHTML = '';
+  if (!$('departamento').value || !$('provincia').value.trim() || !$('distrito').value.trim()) {
+    mostrarError('#errores', new ApiError(400, { error: 'Completa departamento, provincia y distrito: solo atendemos a clientes en el Perú.' }));
+    return;
+  }
+  if (!/^9\d{8}$/.test($('celular').value) || !(Number($('ingreso').value) > 0)) {
+    mostrarError('#errores', new ApiError(400, { error: 'El celular debe tener 9 dígitos (empieza con 9) y el ingreso debe ser mayor a 0.' }));
+    return;
+  }
+  try {
+    const c = await conCarga($('btn-guardar'), 'Guardando…', () => api('/api/clientes/me', {
+      method: 'PUT',
+      body: { celular: $('celular').value, direccion: $('direccion').value.trim(), ocupacion: $('ocupacion').value.trim(), ingresoMensual: Number($('ingreso').value),
+              departamento: $('departamento').value, provincia: $('provincia').value.trim(), distrito: $('distrito').value.trim() }
+    }));
+    pintarPerfil(c);
+    toast('Cambios guardados', 'ok');
+  } catch (err) {
+    mostrarError('#errores', err);
+  }
+});
+
+async function cargar() {
+  try {
+    const [perfil, solicitudes, prestamos, listaPagos] = await Promise.all([
+      api('/api/clientes/me'), api('/api/solicitudes'), api('/api/prestamos'), api('/api/pagos')
+    ]);
+    pintarPerfil(perfil);
+    movimientos = [
+      ...solicitudes.map(s => ({ tipo: 'Solicitud', referencia: s.codigo, fecha: s.fechaSolicitud, monto: s.monto, estado: s.estado, enlace: 'seguimiento.html?id=' + s.id })),
+      ...prestamos.filter(p => p.fechaDesembolso).map(p => ({ tipo: 'Desembolso', referencia: p.referenciaDesembolso || p.codigo, fecha: p.fechaDesembolso, monto: p.montoAprobado, estado: 'EXITOSO', enlace: 'prestamo.html?id=' + p.id })),
+      ...listaPagos.map(p => ({ tipo: 'Pago', referencia: p.referenciaExterna, fecha: p.fechaPago, monto: p.monto, estado: p.estado, enlace: 'prestamo.html' }))
+    ].sort((a, b) => new Date(b.fecha) - new Date(a.fecha));
+    pintarTabla();
+  } catch (err) {
+    mostrarError('#errores', err);
+  }
+}
+
+async function cargarVerificaciones() {
+  try {
+    const v = await api('/api/clientes/me/verificaciones');
+    document.getElementById('verificaciones').innerHTML = htmlVerificaciones(v);
+    const id = v.identidad;
+    document.getElementById('btn-reintentar').hidden = !!id && id.estado === 'VERIFICADO';
+    iconos();
+  } catch (err) { mostrarError('#verificaciones', err); }
+}
+document.getElementById('btn-reintentar').addEventListener('click', async e => {
+  try {
+    const boton = e.currentTarget;
+    const f = await formularioModal({
+      titulo: 'Verificar mi identidad', textoConfirmar: 'Verificar',
+      html: `<p class="txt-muted" style="margin-bottom:10px">Comparamos tus nombres registrados con fuentes públicas.
+               Agrega el <strong>dígito verificador</strong> de tu DNI (el carácter después del guion) para confirmar que eres el titular.</p>
+             <div class="field"><label>Dígito verificador</label><input class="input" name="digito" maxlength="1" style="width:70px;text-align:center"></div>`,
+      validar: x => x.digito && !/^[0-9A-Za-z]$/.test(x.digito) ? 'El dígito verificador es un solo carácter.' : null
+    });
+    if (!f) return;
+    await conCarga(boton, 'Consultando…', () => api('/api/clientes/me/identidad/verificar',
+      { method: 'POST', body: { digitoVerificador: f.digito || null } }));
+    await cargarVerificaciones();
+  } catch (err) { toast(err.message, 'error'); }
+});
+
+/* ---------- Cuenta para el desembolso (CCI) ---------- */
+$('cci').addEventListener('input', async () => {
+  const limpio = $('cci').value.replace(/[^0-9]/g, '');
+  const banco = await entidadDeCci(limpio).catch(() => null);
+  $('banco-cci').textContent = limpio.length >= 3
+    ? (banco ? `Entidad: ${banco} · ${limpio.length}/20 dígitos` : 'Código de entidad no reconocido en el Perú')
+    : 'Lo encuentras en tu app o banca por internet.';
+});
+$('form-cuenta').addEventListener('submit', async e => {
+  e.preventDefault();
+  $('errores-cuenta').innerHTML = '';
+  const cci = $('cci').value.replace(/[\s-]/g, '');
+  if (!/^\d{20}$/.test(cci)) {
+    mostrarError('#errores-cuenta', new ApiError(400, { error: 'El CCI debe tener exactamente 20 dígitos.' }));
+    return;
+  }
+  try {
+    const c = await conCarga($('btn-cuenta'), 'Guardando…', () => api('/api/clientes/me/cuenta-desembolso',
+      { method: 'PUT', body: { cci, declaraTitularidad: $('titularidad').checked } }));
+    pintarPerfil(c);
+    $('cci').value = '';
+    $('titularidad').checked = false;
+    toast('Cuenta registrada', 'ok');
+  } catch (err) { mostrarError('#errores-cuenta', err); }
+});
+
+if (usuario) { cargar(); cargarVerificaciones(); }
+</script>
+</body>
+</html>

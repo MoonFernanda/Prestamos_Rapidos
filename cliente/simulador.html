@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Simulador de préstamos · Crédito Ágil</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../css/app.css">
+</head>
+<body data-base="../">
+<div class="app">
+  <aside class="sidebar" id="sidebar"></aside>
+  <main class="main">
+    <header class="topbar" id="topbar"></header>
+    <div class="content">
+      <div class="split">
+        <div class="stack">
+          <section class="card">
+            <div class="card-head"><div><h2>¿Cuánto necesitas?</h2><p>Simula antes de solicitar. No genera ninguna solicitud ni compromiso.</p></div></div>
+            <div class="stack" style="gap:18px">
+              <div class="field">
+                <label for="monto">Monto</label>
+                <div class="input-icon"><i data-lucide="banknote"></i><input class="input" id="monto" type="number" min="300" max="50000" step="100" value="3000"></div>
+                <input type="range" id="rango" min="300" max="50000" step="100" value="3000" aria-label="Monto a simular">
+                <div class="row between help"><span>S/ 300</span><span id="texto-tope"></span><span id="tope-max">S/ 50,000</span></div>
+              </div>
+              <div class="form-grid">
+                <div class="field"><label for="plazo">Plazo (meses)</label>
+                  <input class="input" id="plazo" type="number" min="1" max="60" value="12">
+                  <input type="range" id="rango-plazo" min="1" max="60" value="12" aria-label="Plazo a simular"></div>
+                <div class="field"><label for="ingreso">Tu sueldo mensual (S/)</label>
+                  <input class="input" id="ingreso" type="number" min="0" step="50">
+                  <span class="help">Se usa para validar la cuota y el tope.</span></div>
+              </div>
+              <div id="avisos"></div>
+            </div>
+          </section>
+          <section class="card">
+            <div class="card-head"><div><h2>Cronograma estimado</h2><p>Sistema francés: cuota fija mensual</p></div></div>
+            <div class="table-wrap"><table class="table" id="tabla-cronograma">
+              <thead><tr><th>N°</th><th>Vencimiento</th><th>Capital</th><th>Interés</th><th>Cuota</th><th>Saldo</th></tr></thead>
+              <tbody id="cuerpo"></tbody></table></div>
+          </section>
+        </div>
+        <div class="stack">
+          <section class="card" aria-live="polite">
+            <div class="card-head"><h2>Resultado</h2><span class="badge b-gray sin-punto" id="sim-tea"></span></div>
+            <small class="txt-muted">Cuota mensual</small>
+            <div class="big-money" id="sim-cuota">—</div>
+            <div class="row between" style="margin-top:10px"><span class="txt-muted">Intereses</span><strong id="sim-intereses">—</strong></div>
+            <div class="row between"><span class="txt-muted">Total a pagar</span><strong id="sim-total">—</strong></div>
+            <div style="margin-top:14px" id="sim-comp"></div>
+            <a class="btn btn-primary btn-block" id="btn-solicitar" href="nueva-solicitud.html" style="margin-top:16px">Solicitar con estos datos</a>
+          </section>
+          <section class="card"><div class="card-head"><div><h2>Capital e interés por cuota</h2><p>Cómo se reparte cada pago</p></div></div><div id="grafico-saldo"></div></section>
+        </div>
+      </div>
+    </div>
+  </main>
+</div>
+<script src="https://unpkg.com/lucide@latest/dist/umd/lucide.min.js"></script>
+<script src="../js/config.js"></script>
+<script src="../js/api.js"></script>
+<script src="../js/ui.js"></script>
+<script src="../js/graficos.js"></script>
+<script>
+const usuario = iniciarPagina({ rol: 'ROLE_CLIENTE', activo: 'simulador', titulo: 'Simulador de préstamos', subtitulo: 'Calcula tu cuota, intereses y total antes de solicitar' });
+const $ = id => document.getElementById(id);
+let politica = null, temporizador = null;
+
+function sincronizar(origen) {
+  if (origen === 'monto') $('rango').value = $('monto').value;
+  if (origen === 'rango') $('monto').value = $('rango').value;
+  if (origen === 'plazo') $('rango-plazo').value = $('plazo').value;
+  if (origen === 'rango-plazo') $('plazo').value = $('rango-plazo').value;
+  simular();
+}
+
+function simular() {
+  clearTimeout(temporizador);
+  temporizador = setTimeout(async () => {
+    const monto = Number($('monto').value), plazo = Number($('plazo').value), ingreso = Number($('ingreso').value);
+    const avisos = [];
+    if (politica && ingreso > 0) {
+      const { tope, veces } = topeSegunSueldo(politica, ingreso);
+      $('texto-tope').textContent = `Tu tope: ${soles(tope)} (${veces}× tu sueldo)`;
+      if (monto > tope) avisos.push(['alert-warn', `El monto supera tu tope de ${soles(tope)} (${veces} veces tu sueldo). Para solicitarlo debes bajarlo.`]);
+    }
+    if (monto < 300 || monto > 50000 || plazo < 1 || plazo > 60 || !Number.isFinite(monto + plazo)) {
+      $('avisos').innerHTML = '<div class="alert alert-warn">' + icono('triangle-alert') + '<span>Ingresa un monto entre S/ 300 y S/ 50,000 y un plazo de 1 a 60 meses.</span></div>';
+      iconos(); return;
+    }
+    if (monto < 1000 && plazo > 12) avisos.push(['alert-warn', 'Para montos menores a S/ 1,000 el plazo máximo es de 12 meses.']);
+    try {
+      const s = await api(`/api/solicitudes/simular?monto=${monto}&plazo=${plazo}` + (ingreso > 0 ? `&ingresoMensual=${ingreso}` : ''));
+      $('sim-cuota').textContent = soles(s.cuota);
+      $('sim-intereses').textContent = soles(s.totalIntereses);
+      $('sim-total').textContent = soles(s.totalPagar);
+      $('sim-tea').textContent = 'TEA ' + s.tea + '%';
+      $('sim-comp').innerHTML = Graficos.composicion([{ etiqueta: 'Capital', valor: Number(s.monto) }, { etiqueta: 'Intereses', valor: Number(s.totalIntereses), color: '#d97706' }], { formato: soles });
+      if (ingreso > 0) avisos.push(s.dentroDelLimite
+        ? ['alert-success', `Cuota dentro de tu límite: puede llegar hasta ${soles(s.cuotaMaximaPermitida)} (1/3 de tu sueldo).`]
+        : ['alert-danger', s.aviso]);
+      else avisos.push(['alert-info', 'Ingresa tu sueldo mensual para validar tu cuota y tu tope.']);
+      $('cuerpo').innerHTML = s.cronograma.map(c => `<tr><td>${c.numero}</td><td>${fecha(c.fechaVencimiento)}</td><td>${soles(c.capital)}</td><td>${soles(c.interes)}</td><td><strong>${soles(c.cuota)}</strong></td><td>${soles(c.saldo)}</td></tr>`).join('');
+      $('grafico-saldo').innerHTML = Graficos.linea(s.cronograma.map(c => ({ etiqueta: String(c.numero), valor: Number(c.interes) })), { titulo: 'Interés por cuota', formato: soles, color: '#d97706' });
+      $('btn-solicitar').href = `nueva-solicitud.html?monto=${monto}&plazo=${plazo}`;
+    } catch (err) {
+      avisos.push(['alert-danger', err.message || 'No se pudo simular.']);
+    }
+    $('avisos').innerHTML = avisos.map(([c, t]) => `<div class="alert ${c}">${icono('info')}<span class="grow">${esc(t)}</span></div>`).join('');
+    iconos();
+  }, 250);
+}
+
+async function iniciar() {
+  try { const p = await api('/api/clientes/me'); $('ingreso').value = p.ingresoMensual; } catch (e) { /* opcional */ }
+  try { politica = await politicaCredito(); } catch (e) { /* opcional */ }
+  const qs = new URLSearchParams(location.search);
+  if (qs.get('monto')) { $('monto').value = qs.get('monto'); $('rango').value = qs.get('monto'); }
+  if (qs.get('plazo')) { $('plazo').value = qs.get('plazo'); $('rango-plazo').value = qs.get('plazo'); }
+  simular();
+}
+['monto', 'rango', 'plazo', 'rango-plazo'].forEach(id => $(id).addEventListener('input', () => sincronizar(id)));
+$('ingreso').addEventListener('input', simular);
+if (usuario) iniciar();
+</script>
+</body>
+</html>

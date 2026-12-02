@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Crédito Ágil</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../css/app.css">
+</head>
+<body data-base="../">
+<div class="app">
+  <aside class="sidebar" id="sidebar"></aside>
+  <main class="main">
+    <header class="topbar" id="topbar"></header>
+    <div class="content">
+      <div class="kpis" id="kpis"><div class="loading">Cargando…</div></div>
+      <div class="split-wide">
+        <section class="card flush">
+          <div class="card-head">
+            <div><h2>Solicitudes aprobadas pendientes</h2><p>Solo se muestran solicitudes con decisión APROBADA</p></div>
+            <button class="btn btn-outline btn-sm" id="btn-exportar"><i data-lucide="download"></i>Exportar cola</button>
+          </div>
+          <div class="filters">
+            <div class="input-icon"><i data-lucide="search"></i><input class="input" id="buscar" placeholder="Buscar solicitud o cliente" aria-label="Buscar solicitud o cliente"></div>
+          </div>
+          <div class="table-wrap">
+            <table class="table">
+              <thead><tr><th>Solicitud</th><th>Cliente</th><th class="num">Monto</th><th>Plazo</th><th>Aprobada</th><th>Estado</th><th>Acción</th></tr></thead>
+              <tbody id="tbody"><tr><td colspan="7" class="loading">Cargando…</td></tr></tbody>
+            </table>
+          </div>
+          <div class="table-foot"><span id="info"></span></div>
+        </section>
+        <div id="panel"></div>
+      </div>
+    </div>
+  </main>
+</div>
+
+<script src="https://unpkg.com/lucide@latest/dist/umd/lucide.min.js"></script>
+<script src="../js/config.js"></script>
+<script src="../js/api.js"></script>
+<script src="../js/ui.js"></script>
+<script>
+const usuario = iniciarPagina({ rol: 'ROLE_ADMIN', activo: 'desembolsos', titulo: 'Gestión de desembolsos', subtitulo: 'Convierte solicitudes aprobadas en préstamos y ejecuta la pasarela simulada' });
+const $ = id => document.getElementById(id);
+let aprobadas = [];
+let prestamos = [];
+let seleccion = null;
+
+function fallido(s) {
+  return prestamos.find(p => p.solicitudId === s.id && p.estado === 'DESEMBOLSO_FALLIDO');
+}
+
+function pintarTabla() {
+  const t = $('buscar').value.trim().toLowerCase();
+  const lista = aprobadas.filter(s => !t || s.codigo.toLowerCase().includes(t) || s.clienteNombre.toLowerCase().includes(t));
+  $('tbody').innerHTML = lista.length ? lista.map(s => `
+    <tr class="clickable ${seleccion === s.id ? 'sel' : ''}" data-id="${s.id}" tabindex="0">
+      <td><strong>${esc(s.codigo)}</strong></td>
+      <td>${esc(s.clienteNombre)}<span class="cell-sub">DNI ${enmascarar(s.clienteDni)}</span></td>
+      <td class="num"><strong>${soles(s.monto)}</strong></td>
+      <td>${s.plazoMeses} meses</td>
+      <td>${hace(s.fechaActualizacion)}</td>
+      <td>${fallido(s) ? badge(null, ['Fallida', 'b-red']) : badge(null, ['Pendiente', 'b-amber'])}</td>
+      <td>${seleccion === s.id ? '<span class="txt-teal" style="font-weight:600">Revisando</span>' : '<a href="#" onclick="return false">Ver</a>'}</td>
+    </tr>`).join('') : `<tr><td colspan="7">${vacio('circle-check', 'No hay desembolsos pendientes', 'Las solicitudes aprobadas por el comité aparecerán aquí.')}</td></tr>`;
+  $('info').textContent = `${lista.length} solicitud(es) en cola`;
+  iconos();
+}
+
+async function pintarPanel(resultado) {
+  const panel = $('panel');
+  if (resultado) {
+    const ok = resultado.estado === 'VIGENTE';
+    panel.innerHTML = `<section class="card">
+      <div class="card-head"><h2>${ok ? 'Desembolso completado' : 'Desembolso fallido'}</h2>${badge(resultado.estado)}</div>
+      <div class="alert ${ok ? 'alert-success' : 'alert-danger'}">${icono(ok ? 'circle-check' : 'circle-alert')}
+        <span>${ok ? `Se creó ${esc(resultado.codigo)} con ${resultado.plazoMeses} cuotas.` : 'La pasarela simulada rechazó la transferencia. Puedes reintentar.'}</span></div>
+      <div class="kv" style="margin-top:12px"><span>Referencia</span><strong>${esc(resultado.referenciaDesembolso)}</strong></div>
+      <div class="kv"><span>Monto</span><strong>${soles(resultado.montoAprobado)}</strong></div>
+      <div class="kv"><span>Cuota mensual</span><strong>${soles(resultado.cuotaMensual)}</strong></div>
+      ${ok ? `<a class="btn btn-primary btn-block" style="margin-top:14px" href="prestamos.html?id=${resultado.id}">${icono('landmark')}Ver préstamo</a>` : ''}
+    </section>`;
+    iconos();
+    return;
+  }
+  if (!seleccion) {
+    panel.innerHTML = `<section class="card">${vacio('mouse-pointer-click', 'Selecciona una solicitud', 'Elige una solicitud aprobada para revisar y confirmar el desembolso.')}</section>`;
+    iconos();
+    return;
+  }
+  panel.innerHTML = '<section class="card loading">Cargando…</section>';
+  try {
+    const [d, v] = await Promise.all([
+      api('/api/solicitudes/' + seleccion),
+      api(`/api/solicitudes/${seleccion}/validacion-desembolso`)
+    ]);
+    const s = d.solicitud;
+    const boleta = (d.documentos || []).find(x => x.tipo === 'BOLETA_PAGO');
+    const c = d.cliente;
+    const nombre = c.nombres + ' ' + c.apellidos;
+    panel.innerHTML = `<form class="card" id="form-des" novalidate>
+      <div class="card-head"><div><h2>Confirmar desembolso</h2><p>${esc(s.codigo)} · Aprobada</p></div>${badge(null, ['Lista', 'b-green'])}</div>
+      <div class="row" style="margin-bottom:14px"><span class="avatar">${esc(iniciales(nombre))}</span>
+        <div><strong>${esc(nombre)}</strong><br><small class="txt-muted">DNI ${enmascarar(c.dni)} · ${esc(c.codigo)}</small></div></div>
+      <div class="kv"><span>Monto aprobado</span><strong>${soles(s.monto)}</strong></div>
+      <div class="kv"><span>Plazo</span><strong>${s.plazoMeses} meses</strong></div>
+      <div class="kv"><span>TEA</span><strong>${s.tea}%</strong></div>
+      <div class="kv"><span>Cuota estimada</span><strong>${soles(s.cuotaEstimada)}</strong></div>
+      <div class="kv"><span>Cuenta destino</span><strong>${c.cciEnmascarado ? esc(c.bancoDesembolso) + ' · ' + esc(c.cciEnmascarado) + ' · PEN' : '<span class="txt-red">Sin cuenta registrada</span>'}</strong></div>
+      <div class="kv"><span>Ubicación</span><strong>${c.distrito ? esc(c.distrito + ', ' + c.departamento) + ' — Perú' : '<span class="txt-red">No registrada</span>'}</strong></div>
+      <div style="margin:14px 0 6px" class="row between"><strong>Validaciones de la pasarela</strong>
+        ${v.apto ? badge(null, ['Apto para desembolso', 'b-green']) : badge(null, ['Requisitos pendientes', 'b-red'])}</div>
+      ${htmlRequisitosDesembolso(v)}
+      <div class="row" style="gap:8px;margin:12px 0">
+        ${boleta ? `<button type="button" class="btn btn-outline btn-sm" id="btn-boleta">${icono('receipt-text')}Ver boleta de pago</button>` : ''}
+        ${boleta && boleta.estado === 'VALIDADO' ? `<button type="button" class="btn btn-outline btn-sm" id="btn-constancia">${icono('file-check')}Constancia de ingresos</button>` : ''}
+      </div>
+      <div class="stack" style="gap:8px;background:#f5f7fa;border-radius:12px;padding:12px;margin:14px 0;font-size:13px">
+        <span class="row" style="gap:8px">${icono('check')}Decisión APROBADA verificada${d.decision ? ' · ' + esc(d.decision.aprobador) : ''}</span>
+        <span class="row" style="gap:8px">${icono('check')}Se creará el préstamo y su cronograma de ${s.plazoMeses} cuotas</span>
+        <span class="row" style="gap:8px">${icono('send')}La pasarela simulada transferirá en soles al CCI del cliente</span>
+      </div>
+      <label class="check"><input type="checkbox" id="confirmo"><span><strong>Confirmo que revisé el monto y la cuenta destino</strong><br>
+        <small class="txt-muted">La acción crea el préstamo y envía el desembolso a la pasarela simulada.</small></span></label>
+      <div class="alert alert-purple" style="margin-top:12px">${icono('info')}<span>La referencia de la pasarela se registrará como dato ficticio.</span></div>
+      <div id="errores" style="margin-top:12px"></div>
+      <div class="two" style="gap:10px;margin-top:14px">
+        <button type="button" class="btn btn-outline" id="btn-cancelar">Cancelar</button>
+        <button type="submit" class="btn btn-primary" id="btn-desembolsar" ${v.apto ? '' : 'disabled title="Faltan requisitos de la pasarela"'}>${icono('send')}Crear y desembolsar</button>
+      </div>
+    </form>`;
+    $('btn-cancelar').addEventListener('click', () => { seleccion = null; pintarTabla(); pintarPanel(); });
+    $('form-des').addEventListener('submit', desembolsar);
+    if ($('btn-boleta')) $('btn-boleta').addEventListener('click', () => verDocumento(boleta));
+    if ($('btn-constancia')) $('btn-constancia').addEventListener('click', () => verConstanciaIngresos(s.id));
+    iconos();
+  } catch (err) {
+    mostrarError(panel, err);
+  }
+}
+
+async function desembolsar(e) {
+  e.preventDefault();
+  if (!$('confirmo').checked) {
+    mostrarError('#errores', new ApiError(400, { error: 'Marca la confirmación antes de desembolsar.' }));
+    return;
+  }
+  try {
+    const p = await conCarga($('btn-desembolsar'), 'Procesando…', () => api(`/api/solicitudes/${seleccion}/desembolso`, { method: 'POST' }));
+    toast(p.estado === 'VIGENTE' ? 'Desembolso realizado · ' + p.referenciaDesembolso : 'La pasarela rechazó el desembolso', p.estado === 'VIGENTE' ? 'ok' : 'error');
+    if (p.estado === 'VIGENTE') seleccion = null;
+    await cargar();
+    pintarPanel(p);
+  } catch (err) {
+    mostrarError('#errores', err);
+  }
+}
+
+$('tbody').addEventListener('click', e => {
+  const fila = e.target.closest('[data-id]');
+  if (!fila) return;
+  seleccion = Number(fila.dataset.id);
+  pintarTabla();
+  pintarPanel();
+});
+$('tbody').addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches('[data-id]')) e.target.click(); });
+$('buscar').addEventListener('input', pintarTabla);
+$('btn-exportar').addEventListener('click', () => descargarCSV('cola-desembolsos.csv', [
+  ['Solicitud', 'Cliente', 'DNI', 'Monto', 'Plazo', 'TEA', 'Cuota'],
+  ...aprobadas.map(s => [s.codigo, s.clienteNombre, s.clienteDni, s.monto, s.plazoMeses, s.tea, s.cuotaEstimada])
+]));
+
+async function cargar() {
+  try {
+    [aprobadas, prestamos] = await Promise.all([api('/api/solicitudes?estado=APROBADA'), api('/api/prestamos')]);
+    const desembolsados = prestamos.filter(p => p.fechaDesembolso);
+    const hoy = desembolsados.filter(p => aFecha(p.fechaDesembolso).toDateString() === new Date().toDateString());
+    const fallidos = prestamos.filter(p => p.estado === 'DESEMBOLSO_FALLIDO');
+    $('kpis').innerHTML = `
+      <div class="kpi"><div class="kpi-label">Pendientes</div><div class="kpi-value">${aprobadas.length}</div>
+        <div class="kpi-hint">${soles(aprobadas.reduce((a, s) => a + Number(s.monto), 0))}</div><span class="kpi-icon badge b-amber sin-punto" style="width:auto;height:auto">Atención</span></div>
+      <div class="kpi"><div class="kpi-label">Exitosos hoy</div><div class="kpi-value">${hoy.length}</div>
+        <div class="kpi-hint">${soles(hoy.reduce((a, p) => a + Number(p.montoAprobado), 0))}</div><span class="kpi-icon badge b-green sin-punto" style="width:auto;height:auto">Hoy</span></div>
+      <div class="kpi"><div class="kpi-label">Fallidos</div><div class="kpi-value">${fallidos.length}</div>
+        <div class="kpi-hint">${soles(fallidos.reduce((a, p) => a + Number(p.montoAprobado), 0))}</div><span class="kpi-icon badge b-red sin-punto" style="width:auto;height:auto">Revisar</span></div>
+      <div class="kpi"><div class="kpi-label">Total desembolsado</div><div class="kpi-value">${desembolsados.length}</div>
+        <div class="kpi-hint">${solesCorto(desembolsados.reduce((a, p) => a + Number(p.montoAprobado), 0))}</div><span class="kpi-icon badge b-blue sin-punto" style="width:auto;height:auto">Histórico</span></div>`;
+    if (seleccion && !aprobadas.some(s => s.id === seleccion)) seleccion = null;
+    pintarTabla();
+    pintarPanel();
+  } catch (err) {
+    mostrarError('#kpis', err);
+  }
+}
+
+if (usuario) cargar();
+</script>
+</body>
+</html>

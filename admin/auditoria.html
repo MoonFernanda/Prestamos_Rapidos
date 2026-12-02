@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Crédito Ágil</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../css/app.css">
+  <style>
+    /* Auditoría: tabla a todo el ancho y paneles laterales debajo, para que nada quede apiñado */
+    .split { grid-template-columns: minmax(0, 1fr); }
+    .split > .stack { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 22px; align-items: start; }
+    .kpis { grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
+    .kpi-hint { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; line-height: 1.5; margin-top: 6px; }
+    .table td, .table th { vertical-align: top; }
+    .table td:first-child { white-space: nowrap; }
+    .table td:nth-child(2) { overflow-wrap: anywhere; min-width: 190px; }
+    .table td:nth-child(3), .table td:nth-child(5) { min-width: 170px; }
+    .table td:last-child, .table th:last-child { white-space: nowrap; }
+    .lista-consultas .kv { flex-direction: column; align-items: flex-start; gap: 4px; padding: 12px 0; }
+    .lista-consultas .kv strong { text-align: left !important; }
+    .lista-consultas .cell-sub { overflow-wrap: anywhere; margin-top: 2px; }
+    @media (max-width: 900px) { .split > .stack { grid-template-columns: minmax(0, 1fr); } }
+  </style>
+</head>
+<body data-base="../">
+<div class="app">
+  <aside class="sidebar" id="sidebar"></aside>
+  <main class="main">
+    <header class="topbar" id="topbar"></header>
+    <div class="content">
+      <div class="alert alert-warn">
+        <i data-lucide="flask-conical"></i>
+        <span><strong>Entorno académico.</strong> Buró de crédito, SBS y pasarela de pagos son servicios simulados con datos ficticios (Ley N° 29733). Ninguna operación mueve dinero real.</span>
+      </div>
+
+      <div id="alerta-identidad"></div>
+      <div class="kpis" id="integraciones"><div class="loading">Cargando…</div></div>
+
+      <div class="split">
+        <section class="card flush">
+          <div class="card-head"><div><h2>Registro de auditoría</h2><p id="resumen"></p></div>
+            <div class="row" role="group" aria-label="Exportar registro">
+              <button type="button" class="btn btn-outline btn-sm" id="btn-exportar"><i data-lucide="file-text"></i>CSV</button>
+              <button type="button" class="btn btn-outline btn-sm" id="btn-excel"><i data-lucide="file-spreadsheet"></i>Excel</button>
+              <button type="button" class="btn btn-primary btn-sm" id="btn-pdf"><i data-lucide="printer"></i>PDF</button></div></div>
+          <div class="filters">
+            <div class="input-icon"><i data-lucide="search"></i><input class="input" id="buscar" placeholder="Buscar por usuario (correo)" aria-label="Buscar por usuario (correo)"></div>
+            <select class="input" id="f-accion" aria-label="Filtrar por acción"><option value="">Todas las acciones</option></select>
+          </div>
+          <div class="table-wrap">
+            <table class="table">
+              <thead><tr><th>Fecha</th><th>Usuario</th><th>Acción</th><th>Entidad</th><th>Detalle</th><th>Resultado</th></tr></thead>
+              <tbody id="tbody"><tr><td colspan="6" class="loading">Cargando…</td></tr></tbody>
+            </table>
+          </div>
+          <div id="pager" style="padding:12px 16px"></div>
+        </section>
+
+        <div class="stack">
+          <section class="card">
+            <div class="card-head"><h2>Últimas consultas crediticias</h2></div>
+            <div id="consultas" class="lista-consultas"><div class="loading">Cargando…</div></div>
+          </section>
+          <section class="card">
+            <div class="card-head"><h2>Errores controlados</h2></div>
+            <div id="errores" class="lista-consultas"><div class="loading">Cargando…</div></div>
+          </section>
+        </div>
+      </div>
+    </div>
+  </main>
+</div>
+
+<script src="https://unpkg.com/lucide@latest/dist/umd/lucide.min.js"></script>
+<script src="../js/config.js"></script>
+<script src="../js/api.js"></script>
+<script src="../js/ui.js"></script>
+<script>
+const usuario = iniciarPagina({ rol: 'ROLE_ADMIN', activo: 'auditoria', titulo: 'Auditoría e integraciones', subtitulo: 'Trazabilidad de acciones críticas y estado de los servicios simulados' });
+const $ = id => document.getElementById(id);
+const TAMANIO = 15;
+let pagina = 1;            // 1-based en el frontend; el backend usa 0-based
+let paginaActual = null;   // respuesta PaginaDto de la página visible
+let recientes = [];        // últimos registros para tarjetas y paneles
+
+const ACCIONES = {
+  SOLICITUD_CREADA: 'Solicitud creada', CONSULTA_CLIENTE: 'Consulta de cliente', CONSULTA_SBS: 'Consulta SBS',
+  CONSULTA_BURO: 'Consulta Buró', EVALUACION_RIESGO: 'Evaluación de riesgo', EVALUAR: 'Evaluación',
+  REGISTRAR_ANALISIS: 'Análisis registrado', RECOMENDACION_ANALISTA: 'Recomendación', APROBAR: 'Aprobación',
+  RECHAZAR: 'Rechazo', DESEMBOLSAR: 'Desembolso', DESEMBOLSO: 'Desembolso', DESEMBOLSO_FALLIDO: 'Desembolso fallido',
+  PAGO_CUOTA: 'Pago de cuota', PAGO_FALLIDO: 'Pago fallido', PRESTAMO_CANCELADO: 'Préstamo cancelado',
+  PERFIL_ACTUALIZADO: 'Perfil actualizado', USUARIO_CREADO: 'Usuario creado', USUARIO_ACTUALIZADO: 'Usuario actualizado',
+  ROL_ASIGNADO: 'Rol asignado',
+  DOCUMENTO_SUBIDO: 'Documento adjuntado', DOCUMENTO_VALIDADO: 'Documento validado',
+  DOCUMENTO_RECHAZADO: 'Documento rechazado', DOCUMENTO_REEMPLAZADO: 'Documento reemplazado',
+  DOCUMENTO_REQUIERE_INFORMACION: 'Documento: información requerida', DOCUMENTO_CONSULTADO: 'Documento consultado',
+  DOCUMENTO_DATOS_DECLARADOS: 'Datos de documento declarados', DOCUMENTO_ELIMINADO_RETENCION: 'Documento eliminado (conservación)',
+  IDENTIDAD_VERIFICADO: 'Identidad verificada', IDENTIDAD_RECHAZADO: 'Identidad no coincide',
+  IDENTIDAD_PENDIENTE: 'Identidad pendiente', IDENTIDAD_MANUAL_VERIFICADO: 'Identidad verificada (manual)', IDENTIDAD_MANUAL_RECHAZADO: 'Identidad no confirmada (manual)', IDENTIDAD_ERROR_CONSULTA: 'Error de consulta de identidad',
+  CUENTA_DESEMBOLSO_REGISTRADA: 'Cuenta de desembolso registrada', DESEMBOLSO_BLOQUEADO: 'Desembolso bloqueado (requisitos)',
+  CONSTANCIA_INGRESOS_EMITIDA: 'Constancia de ingresos emitida',
+  APROBACION_AUTOMATICA: 'Aprobación automática', RECHAZO_AUTOMATICO: 'Rechazo automático',
+  EVALUACION_AUTOMATICA_OMITIDA: 'Evaluación automática omitida', CORREO_VERIFICADO: 'Correo verificado (cuenta creada)',
+  DECLARACION_JURADA_DESCARGADA: 'Declaración jurada descargada', LOGIN_PASO_1: 'Contraseña correcta (2FA pendiente)',
+  '2FA_CODIGO_ENVIADO': 'Código 2FA enviado', '2FA_VERIFICADO': 'Código 2FA correcto', '2FA_FALLIDO': 'Código 2FA incorrecto',
+  '2FA_BLOQUEADO': 'Código 2FA bloqueado'
+};
+$('f-accion').innerHTML += Object.entries(ACCIONES).map(([k, v]) => `<option value="${k}">${v}</option>`).join('');
+
+const esFallida = a => /FALLID|INVALIDO|ERROR/i.test(a || '');
+/** El backend entrega máximo 100 registros por página: se piden varias hasta llegar a "max". */
+async function traerVarias(usuarioFiltro, max) {
+  let todos = [], pag = 0, totalPaginas = 1;
+  while (pag < totalPaginas && todos.length < max) {
+    const q = new URLSearchParams({ pagina: pag, tamanio: 100 });
+    if (usuarioFiltro) q.set('usuario', usuarioFiltro);
+    const r = await api('/api/admin/auditoria?' + q);
+    todos = todos.concat(r.contenido);
+    totalPaginas = r.totalPaginas;
+    pag++;
+  }
+  return todos.slice(0, max);
+}
+const nombreAccion = a => ACCIONES[a] || (a || '').replace(/_/g, ' ').toLowerCase();
+const resultado = a => esFallida(a) ? badge(null, ['Fallida', 'b-red']) : badge(null, ['Éxito', 'b-green']);
+
+function fila(r) {
+  return `<tr>
+    <td><strong>${fechaHora(r.fecha)}</strong><span class="cell-sub">${hace(r.fecha)}</span></td>
+    <td>${esc(r.usuario || 'Sistema')}</td>
+    <td>${esc(nombreAccion(r.accion))}<span class="cell-sub">${esc(r.accion)}</span></td>
+    <td>${esc(r.entidad || '—')}${r.entidadId ? ' #' + r.entidadId : ''}</td>
+    <td class="txt-muted">${esc(r.descripcion || '—')}</td>
+    <td>${resultado(r.accion)}</td></tr>`;
+}
+
+async function cargarTabla() {
+  const accion = $('f-accion').value;
+  const buscar = $('buscar').value.trim();
+  const tbody = $('tbody');
+  tbody.innerHTML = '<tr><td colspan="6" class="loading">Cargando…</td></tr>';
+  try {
+    let items, pag;
+    if (accion) {
+      // El backend filtra solo por usuario: para filtrar por acción se trae un bloque amplio y se pagina aquí.
+      const filtrados = (await traerVarias(buscar, 500)).filter(x => x.accion === accion);
+      pag = paginar(filtrados, pagina, TAMANIO);
+      items = pag.items;
+      paginaActual = { contenido: filtrados, total: filtrados.length };
+    } else {
+      const q = new URLSearchParams({ pagina: pagina - 1, tamanio: TAMANIO });
+      if (buscar) q.set('usuario', buscar);
+      const r = await api('/api/admin/auditoria?' + q);
+      paginaActual = r;
+      items = r.contenido;
+      pag = { pagina, total: Math.max(1, r.totalPaginas) };
+    }
+    tbody.innerHTML = items.length ? items.map(fila).join('')
+      : `<tr><td colspan="6">${vacio('scroll-text', 'Sin registros', 'No hay acciones que coincidan con el filtro.')}</td></tr>`;
+    $('pager').innerHTML = pag.total > 1 ? htmlPager(pag) : '';
+    $('resumen').textContent = `${paginaActual.total} registros${accion || buscar ? ' con el filtro aplicado' : ''}`;
+    iconos();
+  } catch (err) {
+    mostrarError(tbody.closest('.table-wrap'), err);
+  }
+}
+
+function tarjeta(nombre, iconoN, tint, acciones, descripcion) {
+  const ops = recientes.filter(r => acciones.includes(r.accion));
+  const ultima = ops[0];
+  const fallas = ops.filter(r => esFallida(r.accion)).length;
+  const estado = !ultima ? badge(null, ['Sin uso', 'b-gray'])
+    : esFallida(ultima.accion) ? badge(null, ['Última falló', 'b-red']) : badge(null, ['Operativo', 'b-green']);
+  return `<div class="kpi">
+    <div class="kpi-label">${nombre}</div><div class="kpi-icon ${tint}">${icono(iconoN)}</div>
+    <div class="kpi-value" style="font-size:1.35rem">${ops.length} <small class="txt-muted" style="font-size:.8rem;font-weight:500">operaciones</small></div>
+    <div class="kpi-hint">${estado} ${ultima ? 'Última: ' + hace(ultima.fecha) : descripcion}${fallas ? ` · ${fallas} fallida(s)` : ''}</div></div>`;
+}
+
+function pintarPaneles() {
+  $('integraciones').innerHTML =
+    tarjeta('Buró de crédito (simulado)', 'file-search', 'tint-blue', ['CONSULTA_BURO'], 'buro_credito.json') +
+    tarjeta('SBS · Central de riesgos (simulado)', 'landmark', 'tint-purple', ['CONSULTA_SBS'], 'reporte_sbs.json') +
+    tarjeta('Pasarela de pagos (simulada)', 'credit-card', 'tint-teal', ['DESEMBOLSAR', 'DESEMBOLSO', 'DESEMBOLSO_FALLIDO', 'PAGO_CUOTA', 'PAGO_FALLIDO'], 'Desembolsos y cobros') +
+    tarjeta('Motor de riesgo', 'gauge', 'tint-amber', ['EVALUACION_RIESGO', 'EVALUAR'], '5 reglas académicas');
+
+  const consultas = recientes.filter(r => ['CONSULTA_SBS', 'CONSULTA_BURO', 'CONSULTA_CLIENTE', 'EVALUACION_RIESGO', 'EVALUAR'].includes(r.accion)).slice(0, 6);
+  $('consultas').innerHTML = consultas.length ? consultas.map(r => `
+    <div class="kv"><span>${esc(nombreAccion(r.accion))}<span class="cell-sub">${esc(r.usuario || 'Sistema')} · ${hace(r.fecha)}</span></span>
+      <strong class="txt-muted" style="font-weight:500;text-align:right">${esc(r.descripcion || '')}</strong></div>`).join('')
+    : '<p class="txt-muted">Aún no se consultó información crediticia.</p>';
+
+  const errores = recientes.filter(r => esFallida(r.accion)).slice(0, 6);
+  $('errores').innerHTML = errores.length ? errores.map(r => `
+    <div class="kv"><span class="txt-red">${esc(nombreAccion(r.accion))}<span class="cell-sub">${fechaHora(r.fecha)}</span></span>
+      <strong class="txt-muted" style="font-weight:500;text-align:right">${esc(r.descripcion || '')}</strong></div>`).join('')
+    : `<p class="row txt-green" style="gap:6px;font-weight:600">${icono('circle-check')}Sin errores registrados</p>
+       <small class="txt-muted">Las fallas de pasarela o JSON inválido del Buró/SBS se registran aquí (RNF13).</small>`;
+  iconos();
+}
+
+/** Verificación de identidad (DNI): ¿hay proveedor configurado? ¿cuántas consultas quedan? */
+async function pintarIdentidad() {
+  try {
+    const e = await api('/api/admin/identidad/estado');
+    const quedan = e.consultasRestantes === null || e.consultasRestantes === undefined ? 'sin límite' : e.consultasRestantes + ' consultas';
+    document.getElementById('integraciones').insertAdjacentHTML('afterbegin', `<div class="kpi">
+      <div class="kpi-label">Verificación de identidad (DNI)</div><div class="kpi-icon tint-blue">${icono('id-card')}</div>
+      <div class="kpi-value" style="font-size:1.1rem;line-height:1.3">${esc(e.disponible ? e.proveedor : 'Sin proveedor')}</div>
+      <div class="kpi-hint">${e.disponible ? badge(null, ['Configurado', 'b-green']) : badge(null, ['No configurado', 'b-red'])}
+        ${e.disponible ? 'Quedan: ' + esc(quedan) : ''}${e.disponible && !e.oficial ? ' · no oficial' : ''}</div></div>`);
+    document.getElementById('alerta-identidad').innerHTML = e.disponible ? '' :
+      `<div class="alert alert-danger">${icono('triangle-alert')}<span><strong>La verificación de identidad no está configurada.</strong>
+        Las identidades de los clientes quedan PENDIENTES. ${esc(e.ayuda || '')}</span></div>`;
+    iconos();
+  } catch (err) { /* informativo: si falla, el resto del panel sigue funcionando */ }
+}
+
+async function cargarRecientes() {
+  try {
+    recientes = await traerVarias('', 200);
+    pintarPaneles();
+    pintarIdentidad();
+  } catch (err) {
+    mostrarError('#integraciones', err);
+  }
+}
+
+let temporizador;
+$('buscar').addEventListener('input', () => {
+  clearTimeout(temporizador);
+  temporizador = setTimeout(() => { pagina = 1; cargarTabla(); }, 350);
+});
+$('f-accion').addEventListener('change', () => { pagina = 1; cargarTabla(); });
+alPaginar('#pager', n => { pagina = n; cargarTabla(); });
+async function filasAuditoria() {
+  const accion = $('f-accion').value;
+  const lista = (await traerVarias($('buscar').value.trim(), 1000)).filter(x => !accion || x.accion === accion);
+  return { lista, filtro: [accion ? nombreAccion(accion) : 'todas las acciones', $('buscar').value.trim() ? 'usuario: ' + $('buscar').value.trim() : ''].filter(Boolean).join(' · ') };
+}
+const ENC_AUD = ['Fecha', 'Usuario', 'Acción', 'Entidad', 'Id entidad', 'Descripción', 'IP', 'Resultado'];
+const filaAud = x => [fechaHora(x.fecha), x.usuario || 'Sistema', nombreAccion(x.accion), x.entidad, x.entidadId, x.descripcion, x.ip, esFallida(x.accion) ? 'Fallida' : 'Éxito'];
+$('btn-exportar').addEventListener('click', async () => {
+  try { const { lista } = await filasAuditoria(); descargarCSV('auditoria.csv', [ENC_AUD, ...lista.map(filaAud)]); }
+  catch (err) { toast(err.message, 'error'); }
+});
+$('btn-excel').addEventListener('click', async () => {
+  try { const { lista } = await filasAuditoria(); descargarExcel('auditoria.xlsx', 'Auditoría', [ENC_AUD, ...lista.map(filaAud)]); }
+  catch (err) { toast(err.message, 'error'); }
+});
+$('btn-pdf').addEventListener('click', async () => {
+  try { const { lista, filtro } = await filasAuditoria(); imprimirTabla('Registro de auditoría', 'Filtro: ' + filtro, [ENC_AUD, ...lista.map(filaAud)]); }
+  catch (err) { toast(err.message, 'error'); }
+});
+
+if (usuario) { cargarTabla(); cargarRecientes(); }
+</script>
+</body>
+</html>

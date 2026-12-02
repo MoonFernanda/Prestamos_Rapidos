@@ -1,0 +1,381 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Crear cuenta · Crédito Ágil</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/app.css">
+  <style>
+    /* ===== Registro: mismo estilo que el inicio de sesión ===== */
+    .alta { --azul: #1657ff; --azul-osc: #0b2a8f; --sol: #ffc53d; background: var(--sol); }
+    .alta .topnav { position: fixed; top: 18px; left: 32px; right: 32px; border: 0; border-radius: 999px; background: #fff; padding: 10px 24px 10px 18px; box-shadow: 0 14px 34px -18px rgba(8, 20, 80, .45); }
+    .alta .brand-logo { background: var(--azul); }
+    .alta .topnav a { color: var(--azul); font-weight: 700; }
+    .alta .registro { max-width: none; margin: 0; padding: 0; min-height: 100vh; display: grid; grid-template-columns: minmax(300px, 38%) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
+    .alta .lado { background: var(--azul); color: #fff; }
+    .alta .lado-fijo { position: sticky; top: 0; padding: 130px 48px 40px; max-width: 560px; margin-left: auto; }
+    .alta .registro header { text-align: left; margin: 0; }
+    .alta .registro header .badge { background: var(--sol); color: var(--azul-osc); }
+    .alta .registro header h1 { font-size: clamp(32px, 3.4vw, 48px); line-height: 1.12; margin: 18px 0 14px; color: #fff; background: none; -webkit-text-fill-color: currentColor; }
+    .alta .registro header h1 em { font-style: normal; text-decoration: underline; text-decoration-color: var(--sol); text-decoration-thickness: 6px; text-underline-offset: 8px; }
+    .alta .registro header p { color: #e4ecff; margin: 0; }
+    .alta .wizard { flex-direction: column; align-items: stretch; gap: 10px; margin-top: 32px; color: #e4ecff; }
+    .alta .wizard .line { display: none; }
+    .alta .wizard > span { display: flex; align-items: center; gap: 4px; padding: 10px 14px; border-radius: 999px; background: rgba(255, 255, 255, .12); }
+    .alta .wizard span.n { background: rgba(255, 255, 255, .18); border-color: transparent; color: #fff; flex: none; }
+    .alta .wizard > span.on { background: #fff; color: var(--azul-osc); }
+    .alta .wizard .on span.n { background: var(--sol); color: var(--azul-osc); box-shadow: none; }
+    .alta .panel { padding: 112px 32px 48px; min-width: 0; background: linear-gradient(158deg, #ffd97a 0 18%, var(--sol) 18% 100%); }
+    .alta .panel > .card { max-width: 760px; margin: 0 auto; border: 0; border-radius: 26px; box-shadow: 0 30px 70px -30px rgba(90, 55, 0, .5); }
+    .alta .panel > #form-codigo { max-width: 520px; }
+    .alta .card h2 { color: var(--azul-osc); }
+    .alta .btn-primary { background: var(--azul); border-radius: 999px; box-shadow: 0 12px 24px -12px rgba(22, 87, 255, .8); }
+    @media (max-width: 900px) {
+      .alta .registro { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; }
+      .alta .lado-fijo { position: static; max-width: none; padding: 104px 24px 28px; }
+      .alta .wizard { flex-direction: row; flex-wrap: wrap; margin-top: 20px; }
+      .alta .panel { padding: 24px 16px 36px; }
+    }
+    @media (max-width: 640px) {
+      .alta .topnav { top: 10px; left: 10px; right: 10px; padding: 8px 14px 8px 10px; font-size: 12.5px; }
+      .alta .topnav .brand-sub, .alta .topnav .pregunta { display: none; }
+      .alta .lado-fijo { padding: 90px 18px 22px; }
+      .alta .registro header h1 { font-size: 27px; }
+      .alta .panel > .card { padding: 20px 16px !important; }
+    }
+  </style>
+</head>
+<body data-base="" class="alta">
+<nav class="topnav">
+  <div class="brand">
+    <div class="brand-logo"><i data-lucide="shield-check"></i></div>
+    <div><div class="brand-name">Crédito Ágil</div><div class="brand-sub">Plataforma académica</div></div>
+  </div>
+  <span class="txt-muted"><span class="pregunta">¿Ya tienes una cuenta? </span><a href="index.html">Iniciar sesión</a></span>
+</nav>
+
+<main class="registro">
+  <div class="lado"><div class="lado-fijo">
+  <header>
+    <span class="badge b-blue">Registro de cliente</span>
+    <h1>Crea tu cuenta en <em>pocos pasos</em></h1>
+    <p>Completa tus datos tal como aparecen en tu documento. Usaremos esta información para validar tu identidad.</p>
+  </header>
+
+  <div class="wizard" aria-hidden="true">
+    <span class="on"><span class="n">1</span>Datos personales</span><span class="line"></span>
+    <span><span class="n">2</span>Seguridad</span><span class="line"></span>
+    <span><span class="n">3</span>Validación</span>
+  </div>
+  </div></div>
+
+  <div class="panel">
+
+  <form id="form-registro" class="card" style="padding:28px" novalidate>
+    <div class="row between" style="margin-bottom:18px">
+      <div><h2 style="font-size:20px">Datos personales</h2><p class="txt-muted" style="font-size:13px">Todos los campos son obligatorios salvo los indicados.</p></div>
+      <span class="badge b-amber sin-punto"><i data-lucide="clock" style="width:14px;height:14px"></i>Validación pendiente</span>
+    </div>
+
+    <div class="form-grid">
+      <div class="field">
+        <label for="tipo">Tipo de documento</label>
+        <select class="input" id="tipo" disabled><option>DNI</option></select>
+      </div>
+      <div class="field">
+        <label for="dni">Número de documento</label>
+        <div class="row" style="gap:8px;align-items:center;flex-wrap:nowrap">
+          <div class="input-icon grow"><i data-lucide="id-card"></i><input class="input" id="dni" inputmode="numeric" maxlength="8" placeholder="74268193"></div>
+        </div>
+        <span class="help">8 dígitos. Lo usamos para confirmar tu identidad.</span>
+        <span class="help" id="dni-estado" role="status" aria-live="polite"></span>
+      </div>
+      <div class="field">
+        <label for="nombres">Nombres</label>
+        <input class="input" id="nombres" maxlength="80" autocomplete="given-name">
+      </div>
+      <div class="field">
+        <label for="apellidos">Apellidos</label>
+        <input class="input" id="apellidos" maxlength="80" autocomplete="family-name">
+      </div>
+      <div class="field full">
+        <label for="email">Correo electrónico</label>
+        <div class="input-icon"><i data-lucide="mail"></i><input class="input" id="email" type="email" maxlength="120" autocomplete="email" placeholder="nombre@correo.com"></div>
+        <span class="help">Enviaremos las notificaciones de tu solicitud a este correo.</span>
+      </div>
+      <div class="field">
+        <label for="celular">Celular</label>
+        <div class="input-icon"><i data-lucide="phone"></i><input class="input" id="celular" inputmode="numeric" maxlength="9" placeholder="987654321"></div>
+      </div>
+      <div class="field">
+        <label for="ingreso">Ingreso mensual (S/)</label>
+        <div class="input-icon"><i data-lucide="wallet"></i><input class="input" id="ingreso" type="number" min="0" step="0.01" placeholder="2500.00"></div>
+      </div>
+      <div class="field">
+        <label for="ocupacion">Ocupación <span class="txt-muted">(opcional)</span></label>
+        <input class="input" id="ocupacion" maxlength="100">
+      </div>
+      <div class="field">
+        <label for="direccion">Dirección <span class="txt-muted">(opcional)</span></label>
+        <input class="input" id="direccion" maxlength="200" autocomplete="street-address">
+      </div>
+      <div class="field">
+        <label for="departamento">Departamento (Perú)</label>
+        <select class="input" id="departamento"><option value="">Cargando…</option></select>
+      </div>
+      <div class="field">
+        <label for="provincia">Provincia</label>
+        <input class="input" id="provincia" maxlength="60" placeholder="Ej.: Lima">
+      </div>
+      <div class="field">
+        <label for="distrito">Distrito</label>
+        <input class="input" id="distrito" maxlength="60" placeholder="Ej.: Ate">
+      </div>
+    </div>
+
+    <hr style="border:0;border-top:1px solid var(--line);margin:24px 0">
+    <h2 style="font-size:20px">Crea una contraseña segura</h2>
+    <p class="txt-muted" style="font-size:13px;margin-bottom:16px">Mínimo 8 caracteres, una mayúscula y un número.</p>
+    <div class="form-grid">
+      <div class="field">
+        <label for="password">Contraseña</label>
+        <div class="input-icon"><i data-lucide="lock"></i><input class="input" id="password" type="password" autocomplete="new-password"></div>
+      </div>
+      <div class="field">
+        <label for="password2">Confirmar contraseña</label>
+        <div class="input-icon"><i data-lucide="lock"></i><input class="input" id="password2" type="password" autocomplete="new-password"></div>
+      </div>
+    </div>
+    <div class="row between" style="margin-top:8px">
+      <div class="fuerza grow" id="fuerza" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+      <small id="fuerza-texto" class="txt-muted" style="min-width:60px;text-align:right"></small>
+    </div>
+
+    <div class="stack" style="gap:10px;background:#f7f9fb;border:1px solid var(--line);border-radius:12px;padding:14px;margin-top:20px">
+      <label class="check"><input type="checkbox" id="consentimiento">Autorizo a Crédito Ágil a consultar y tratar mi información crediticia en fuentes como SBS y Buró, exclusivamente para evaluar mi solicitud, conforme a la Ley N.° 29733 de Protección de Datos Personales.</label>
+      <label class="check"><input type="checkbox" id="terminos">Acepto los Términos y condiciones y la Política de privacidad.</label>
+    </div>
+
+    <div id="errores" style="margin-top:16px"></div>
+
+    <div class="row between" style="margin-top:20px">
+      <span class="txt-muted row" style="font-size:12.5px;gap:6px"><i data-lucide="shield-check" style="width:16px;height:16px;color:var(--green)"></i>Tus datos se almacenan de forma segura.</span>
+      <button type="submit" class="btn btn-primary" id="btn-registrar"><i data-lucide="arrow-right"></i>Continuar y verificar mi correo</button>
+    </div>
+  </form>
+
+  <!-- Paso 2: la cuenta se crea solo después de verificar el correo -->
+  <form id="form-codigo" class="card" style="padding:28px;max-width:520px;margin:0 auto" novalidate hidden>
+    <h2 style="margin:0 0 6px">Verifica tu correo</h2>
+    <p class="txt-muted" style="margin:0 0 16px">Enviamos un código a <strong id="correo-destino">tu correo</strong>.
+      Tu cuenta <strong>todavía no existe</strong>: se creará cuando ingreses el código. Vence en <strong id="vence">5:00</strong>.</p>
+    <div class="field">
+      <label for="codigo">Código de verificación</label>
+      <input class="input" id="codigo" maxlength="6" autocomplete="one-time-code" spellcheck="false" placeholder="••••••"
+             style="font-size:28px;font-weight:800;letter-spacing:.5em;text-align:center;text-transform:uppercase">
+      <span class="help">6 caracteres: números y entre 1 y 3 letras (ej. 4K82B7).</span>
+    </div>
+    <div id="errores-codigo" style="margin-top:12px"></div>
+    <button class="btn btn-primary btn-block" type="submit" id="btn-codigo" style="margin-top:14px"><i data-lucide="shield-check"></i>Verificar y crear mi cuenta</button>
+    <div class="row between" style="margin-top:12px">
+      <button type="button" class="btn-link" id="btn-reenviar">Reenviar código</button>
+      <button type="button" class="btn-link" id="btn-corregir">Corregir mis datos</button>
+    </div>
+  </form>
+  </div>
+</main>
+
+<script src="https://unpkg.com/lucide@latest/dist/umd/lucide.min.js"></script>
+<script src="js/config.js"></script>
+<script src="js/api.js"></script>
+<script src="js/ui.js"></script>
+<script>
+  const $ = id => document.getElementById(id);
+
+  $('password').addEventListener('input', () => {
+    const p = $('password').value;
+    let n = 0;
+    if (p.length >= 8) n++;
+    if (/[A-Z]/.test(p)) n++;
+    if (/\d/.test(p)) n++;
+    if (p.length >= 12 || /[^A-Za-z0-9]/.test(p)) n++;
+    $('fuerza').className = 'fuerza grow ' + (p ? 'n' + n : '');
+    $('fuerza-texto').textContent = p ? ['Muy débil', 'Débil', 'Aceptable', 'Segura', 'Muy segura'][n] : '';
+  });
+
+  /* Autocompletado: al completar los 8 dígitos se consultan los nombres (solo nombres; el backend protege el cupo).
+     Si falla o no hay servicio, los campos quedan editables y el registro sigue funcionando. */
+  let dniConsultado = null, ultimaConsulta = 0;
+  function bloquearNombres(bloquear) {
+    ['nombres', 'apellidos'].forEach(id => { $(id).readOnly = bloquear; });
+  }
+  function estadoDni(texto, clase) {
+    const el = $('dni-estado');
+    el.textContent = texto || '';
+    el.style.color = clase === 'ok' ? 'var(--green, #15803d)' : clase === 'error' ? 'var(--red, #b91c1c)' : '';
+    if (clase === 'ok') el.insertAdjacentHTML('beforeend', ' <button type="button" class="btn-link" id="editar-nombres">Corregir manualmente</button>');
+    const b = document.getElementById('editar-nombres');
+    if (b) b.addEventListener('click', () => { bloquearNombres(false); estadoDni('Podrás editarlos, pero deben coincidir con tu DNI para verificar tu identidad.', ''); $('nombres').focus(); });
+  }
+  async function autocompletarPorDni() {
+    const dni = $('dni').value;
+    if (!/^\d{8}$/.test(dni)) {
+      if (dniConsultado) { dniConsultado = null; bloquearNombres(false); }
+      estadoDni('', ''); return;
+    }
+    if (dni === dniConsultado) return;
+    const turno = ++ultimaConsulta;
+    estadoDni('Buscando tus datos…', '');
+    try {
+      const r = await api('/api/auth/dni/' + dni);
+      if (turno !== ultimaConsulta) return;          // el usuario siguió escribiendo: se descarta la respuesta vieja
+      dniConsultado = dni;
+      $('nombres').value = r.nombres; $('apellidos').value = r.apellidos;
+      bloquearNombres(true);
+      estadoDni('Datos completados automáticamente. Verifica que sean tuyos.', 'ok');
+    } catch (err) {
+      if (turno !== ultimaConsulta) return;
+      dniConsultado = null; bloquearNombres(false);
+      estadoDni(err.status === 409 ? 'Ya existe una cuenta con ese DNI. Inicia sesión.' : (err.message || 'Escribe tus nombres manualmente.'), err.status === 409 ? 'error' : '');
+    }
+  }
+  $('dni').addEventListener('input', () => { $('dni').value = $('dni').value.replace(/\D/g, ''); autocompletarPorDni(); });
+
+  function cargarDepartamentos() {
+    $('departamento').innerHTML = '<option value="">Cargando…</option>';
+    llenarDepartamentos($('departamento')).then(() => { $('errores').innerHTML = ''; }).catch(err => {
+      $('departamento').innerHTML = '<option value="">No se pudo cargar</option>';
+      mostrarError('#errores', err);
+      $('errores').insertAdjacentHTML('beforeend', '<button type="button" class="btn btn-outline btn-sm" id="reintentar-deptos" style="margin-top:8px">Reintentar</button>');
+      $('reintentar-deptos').addEventListener('click', cargarDepartamentos);
+    });
+  }
+  cargarDepartamentos();
+
+  function validar() {
+    const errores = [];
+    if (!/^\d{8}$/.test($('dni').value)) errores.push('El DNI debe tener 8 dígitos.');
+    if (!$('nombres').value.trim()) errores.push('Ingresa tus nombres.');
+    if (!$('apellidos').value.trim()) errores.push('Ingresa tus apellidos.');
+    if (!/^\S+@\S+\.\S+$/.test($('email').value.trim())) errores.push('Ingresa un correo válido.');
+    if (!/^9\d{8}$/.test($('celular').value)) errores.push('El celular debe tener 9 dígitos y empezar con 9.');
+    if (!(Number($('ingreso').value) > 0)) errores.push('El ingreso mensual debe ser mayor a 0.');
+    if (!$('departamento').value) errores.push('Selecciona tu departamento (solo se atiende a clientes en el Perú).');
+    if (!/^[\p{L} .'-]{2,60}$/u.test($('provincia').value.trim())) errores.push('Ingresa tu provincia (solo letras).');
+    if (!/^[\p{L} .'-]{2,60}$/u.test($('distrito').value.trim())) errores.push('Ingresa tu distrito (solo letras).');
+    if (!/^(?=.*[A-Z])(?=.*\d).{8,}$/.test($('password').value)) errores.push('La contraseña necesita mínimo 8 caracteres, una mayúscula y un número.');
+    if ($('password').value !== $('password2').value) errores.push('Las contraseñas no coinciden.');
+    if (!$('consentimiento').checked) errores.push('Debes autorizar la consulta de tu información crediticia (Ley N.° 29733).');
+    if (!$('terminos').checked) errores.push('Debes aceptar los términos y condiciones.');
+    return errores;
+  }
+
+  $('form-registro').addEventListener('submit', async e => {
+    e.preventDefault();
+    $('errores').innerHTML = '';
+    const errores = validar();
+    if (errores.length) {
+      mostrarError('#errores', new ApiError(400, { error: 'Revisa los siguientes datos:', detalles: errores }));
+      return;
+    }
+    const cuerpo = {
+      dni: $('dni').value,
+      nombres: $('nombres').value.trim(),
+      apellidos: $('apellidos').value.trim(),
+      email: $('email').value.trim(),
+      celular: $('celular').value,
+      ingresoMensual: Number($('ingreso').value),
+      ocupacion: $('ocupacion').value.trim() || null,
+      direccion: $('direccion').value.trim() || null,
+      departamento: $('departamento').value,
+      provincia: $('provincia').value.trim(),
+      distrito: $('distrito').value.trim(),
+      password: $('password').value,
+      consentimientoDatos: true,
+      digitoVerificador: null
+    };
+    try {
+      // Paso 1: el backend valida los datos y envía el código; todavía NO crea la cuenta
+      const r = await conCarga($('btn-registrar'), 'Enviando código…', () => api('/api/auth/registro', { method: 'POST', body: cuerpo }));
+      mostrarPasoCodigo(r);
+    } catch (err) {
+      mostrarError('#errores', err);
+    }
+  });
+
+  /* ---------- Paso 2: verificación del correo ---------- */
+  let registroId = null, expira = 0, reenvioDesde = 0;
+  const mmss = s => Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
+
+  function mostrarPasoCodigo(r) {
+    registroId = r.registroId;
+    expira = Date.now() + r.codigoExpiraEnSegundos * 1000;
+    reenvioDesde = Date.now() + r.reenviarEnSegundos * 1000;
+    $('correo-destino').textContent = r.correoDestino;
+    $('form-registro').hidden = true;
+    $('form-codigo').hidden = false;
+    $('errores-codigo').innerHTML = '';
+    $('codigo').value = '';
+    $('codigo').focus();
+    window.scrollTo({ top: 0 });
+  }
+
+  function volverAlFormulario() {
+    registroId = null;
+    $('form-codigo').hidden = true;
+    $('form-registro').hidden = false;
+  }
+
+  setInterval(() => {
+    if (!registroId) return;
+    const s = Math.max(0, Math.round((expira - Date.now()) / 1000));
+    $('vence').textContent = s ? mmss(s) : 'vencido';
+    const r = Math.max(0, Math.round((reenvioDesde - Date.now()) / 1000));
+    $('btn-reenviar').disabled = r > 0;
+    $('btn-reenviar').textContent = r > 0 ? `Reenviar código en ${r} s` : 'Reenviar código';
+  }, 1000);
+
+  $('codigo').addEventListener('input', e => {
+    e.target.value = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
+  });
+
+  $('form-codigo').addEventListener('submit', async e => {
+    e.preventDefault();
+    const codigo = $('codigo').value;
+    const letras = (codigo.match(/[A-Z]/g) || []).length;
+    if (codigo.length !== 6 || letras < 1 || letras > 3) {
+      mostrarError('#errores-codigo', new ApiError(400, { error: 'El código tiene 6 caracteres: números y entre 1 y 3 letras.' }));
+      return;
+    }
+    try {
+      // Con el código correcto el backend crea la cuenta y devuelve la sesión iniciada
+      const sesion = await conCarga($('btn-codigo'), 'Creando cuenta…', () =>
+        api('/api/auth/registro/verificar', { method: 'POST', body: { registroId, codigo } }));
+      Auth.guardar(sesion, false);
+      window.location.href = sesion.rutaInicio;
+    } catch (err) {
+      mostrarError('#errores-codigo', err);
+      if (['REGISTRO_BLOQUEADO', 'REGISTRO_EXPIRADO'].includes(err.codigo)) {
+        volverAlFormulario();
+        mostrarError('#errores', err);
+      }
+    }
+  });
+
+  $('btn-reenviar').addEventListener('click', async () => {
+    try {
+      mostrarPasoCodigo(await api('/api/auth/registro/reenviar', { method: 'POST', body: { registroId } }));
+      toast('Te enviamos un código nuevo', 'ok');
+    } catch (err) {
+      mostrarError('#errores-codigo', err);
+      if (['LIMITE_CODIGOS', 'REGISTRO_EXPIRADO'].includes(err.codigo)) { volverAlFormulario(); mostrarError('#errores', err); }
+    }
+  });
+  $('btn-corregir').addEventListener('click', volverAlFormulario);
+  iconos();
+</script>
+</body>
+</html>

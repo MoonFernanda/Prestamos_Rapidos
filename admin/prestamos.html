@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Crédito Ágil</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../css/app.css">
+</head>
+<body data-base="../">
+<div class="app">
+  <aside class="sidebar" id="sidebar"></aside>
+  <main class="main">
+    <header class="topbar" id="topbar"></header>
+    <div class="content">
+      <div class="kpis" id="kpis"><div class="loading">Cargando…</div></div>
+      <div class="split-left">
+        <section class="card flush">
+          <div class="card-head"><div><h2>Préstamos</h2><p id="resumen"></p></div>
+            <button class="btn btn-outline btn-sm" id="btn-exportar"><i data-lucide="download"></i>Exportar</button></div>
+          <div class="filters">
+            <div class="input-icon"><i data-lucide="search"></i><input class="input" id="buscar" placeholder="Buscar préstamo o cliente" aria-label="Buscar préstamo o cliente"></div>
+            <select class="input" id="f-estado" aria-label="Filtrar por estado"><option value="">Todos</option><option value="VIGENTE">Vigentes</option><option value="CANCELADO">Cancelados</option><option value="DESEMBOLSO_FALLIDO">Fallidos</option></select>
+          </div>
+          <div class="table-wrap">
+            <table class="table">
+              <thead><tr><th>Préstamo / cliente</th><th class="num">Saldo</th><th>Estado</th></tr></thead>
+              <tbody id="tbody"><tr><td colspan="3" class="loading">Cargando…</td></tr></tbody>
+            </table>
+          </div>
+        </section>
+        <div class="stack" id="detalle"></div>
+      </div>
+    </div>
+  </main>
+</div>
+
+<script src="https://unpkg.com/lucide@latest/dist/umd/lucide.min.js"></script>
+<script src="../js/config.js"></script>
+<script src="../js/api.js"></script>
+<script src="../js/ui.js"></script>
+<script>
+const usuario = iniciarPagina({ rol: 'ROLE_ADMIN', activo: 'prestamos', titulo: 'Préstamos, cuotas y pagos', subtitulo: 'Consulta operativa del portafolio y las transacciones' });
+const $ = id => document.getElementById(id);
+let prestamos = [];
+let pagos = [];
+let seleccion = Number(params().get('id')) || null;
+let pestana = 'cronograma';
+
+function pintarLista() {
+  const t = $('buscar').value.trim().toLowerCase();
+  const e = $('f-estado').value;
+  const lista = prestamos.filter(p => (!e || p.estado === e) &&
+    (!t || p.codigo.toLowerCase().includes(t) || p.clienteNombre.toLowerCase().includes(t)));
+  $('tbody').innerHTML = lista.length ? lista.map(p => `
+    <tr class="clickable ${seleccion === p.id ? 'sel' : ''}" data-id="${p.id}" tabindex="0">
+      <td><strong class="${seleccion === p.id ? 'txt-teal' : ''}">${esc(p.codigo)}</strong><span class="cell-sub">${esc(p.clienteNombre)}</span></td>
+      <td class="num">${soles(p.saldoPendiente)}</td><td>${badge(p.estado)}</td></tr>`).join('')
+    : `<tr><td colspan="3">${vacio('landmark', 'Sin préstamos', 'Los préstamos desembolsados aparecerán aquí.')}</td></tr>`;
+  $('resumen').textContent = `${prestamos.filter(p => p.estado === 'VIGENTE').length} activos · ${prestamos.length} en total`;
+  iconos();
+}
+
+async function pintarDetalle() {
+  const cont = $('detalle');
+  if (!seleccion) {
+    cont.innerHTML = `<section class="card">${vacio('mouse-pointer-click', 'Selecciona un préstamo', 'Verás su cronograma, pagos y datos del desembolso.')}</section>`;
+    iconos();
+    return;
+  }
+  cont.innerHTML = '<section class="card loading">Cargando…</section>';
+  try {
+    const p = await api('/api/prestamos/' + seleccion);
+    const proxima = p.cuotas.find(c => c.estado !== 'PAGADA');
+    const pagosPrestamo = pagos.filter(x => x.codigoPrestamo === p.codigo);
+    const ultimo = pagosPrestamo[0];
+    const usadas = pagosPrestamo.find(x => x.estado === 'EXITOSO');
+    cont.innerHTML = `
+      <section class="card">
+        <div class="card-head"><div><h2 class="txt-teal">${esc(p.codigo)}</h2><p>${esc(p.clienteNombre)} · DNI ${enmascarar(p.clienteDni)} · ${esc(p.codigoSolicitud)}</p></div>${badge(p.estado)}</div>
+        <div class="facts">
+          <div class="fact"><small>Monto original</small><strong>${soles(p.montoAprobado)}</strong></div>
+          <div class="fact"><small>Saldo</small><strong>${soles(p.saldoPendiente)}</strong></div>
+          <div class="fact"><small>Plazo</small><strong>${p.plazoMeses} meses</strong></div>
+          <div class="fact"><small>Cuotas pagadas</small><strong>${p.cuotasPagadas} de ${p.plazoMeses}</strong></div>
+          <div class="fact"><small>Próximo vencimiento</small><strong>${fecha(p.proximaCuotaFecha)}</strong></div>
+        </div>
+      </section>
+      <section class="card">
+        <div class="tabs" style="margin-bottom:14px">
+          <button type="button" data-tab="cronograma" class="${pestana === 'cronograma' ? 'activo' : ''}">Cronograma</button>
+          <button type="button" data-tab="pagos" class="${pestana === 'pagos' ? 'activo' : ''}">Pagos registrados (${pagosPrestamo.length})</button>
+          <button type="button" data-tab="desembolso" class="${pestana === 'desembolso' ? 'activo' : ''}">Datos del desembolso</button>
+        </div>
+        <div id="tab-contenido"></div>
+      </section>
+      <div class="two">
+        <section class="card">
+          <div class="card-head"><h2>Último pago registrado</h2>${ultimo ? badge(ultimo.estado) : ''}</div>
+          ${ultimo ? `<div class="facts"><div class="fact"><small>Monto</small><strong>${soles(ultimo.monto)}</strong></div>
+            <div class="fact"><small>Referencia</small><strong>${esc(ultimo.referenciaExterna)}</strong></div>
+            <div class="fact"><small>Medio</small><strong>${esc(ultimo.medioPago)}</strong></div></div>
+            <small class="txt-muted">${fechaHora(ultimo.fechaPago)}</small>` : '<p class="txt-muted">Sin pagos registrados.</p>'}
+        </section>
+        <section class="card">
+          <div class="card-head"><h2>Pasarela</h2></div>
+          <p class="row txt-green" style="font-weight:700;gap:6px">${icono('circle-check')}Respuesta simulada · OK</p>
+          <small class="txt-muted">Las operaciones se registran con referencias ficticias.</small>
+        </section>
+      </div>`;
+
+    const pintarTab = () => {
+      const tab = $('tab-contenido');
+      if (pestana === 'cronograma') {
+        tab.innerHTML = `<div class="table-wrap"><table class="table">
+          <thead><tr><th>N°</th><th>Vencimiento</th><th class="num">Total</th><th>Estado</th><th>Referencia pasarela</th><th>Acción</th></tr></thead>
+          <tbody>${p.cuotas.map(c => {
+            const esProxima = proxima && proxima.id === c.id;
+            const est = c.estado === 'PAGADA' ? badge('PAGADA') : esProxima ? badge('PROXIMA') : badge(null, ['Pendiente', 'b-gray']);
+            const acc = c.estado === 'PAGADA' ? `<span class="txt-muted row" style="gap:4px">${icono('lock')}Sin acción</span>`
+              : esProxima && p.estado === 'VIGENTE' ? `<button class="btn btn-outline btn-sm" data-pagar="${c.id}">Registrar</button>` : '<span class="txt-muted">Aún no</span>';
+            return `<tr><td><strong>${String(c.numero).padStart(2, '0')}</strong></td><td>${fecha(c.fechaVencimiento)}</td>
+              <td class="num"><strong>${soles(c.cuota)}</strong></td><td>${est}</td><td class="txt-muted">${esc(c.referenciaPago || '—')}</td><td>${acc}</td></tr>`;
+          }).join('') || `<tr><td colspan="6">${vacio('calendar', 'Sin cronograma', 'El cronograma se genera al desembolsar.')}</td></tr>`}</tbody></table></div>
+          ${usadas ? `<div class="alert alert-info" style="margin-top:12px">${icono('shield-check')}<span>Prevención de doble pago · ${esc(usadas.referenciaExterna)} ya está asociada a la cuota ${String(usadas.numeroCuota).padStart(2, '0')}; no puede reutilizarse.</span></div>` : ''}`;
+      } else if (pestana === 'pagos') {
+        tab.innerHTML = pagosPrestamo.length ? `<div class="table-wrap"><table class="table">
+          <thead><tr><th>Fecha</th><th>Cuota</th><th class="num">Monto</th><th>Medio</th><th>Referencia</th><th>Estado</th></tr></thead>
+          <tbody>${pagosPrestamo.map(x => `<tr><td>${fechaHora(x.fechaPago)}</td><td>N° ${x.numeroCuota}</td><td class="num">${soles(x.monto)}</td>
+            <td>${esc(x.medioPago)}</td><td>${esc(x.referenciaExterna)}</td><td>${badge(x.estado)}</td></tr>`).join('')}</tbody></table></div>`
+          : vacio('receipt', 'Sin pagos', 'Todavía no se registraron pagos para este préstamo.');
+      } else {
+        tab.innerHTML = `<div class="kv"><span>Referencia de desembolso</span><strong>${esc(p.referenciaDesembolso || '—')}</strong></div>
+          <div class="kv"><span>Fecha de desembolso</span><strong>${fechaHora(p.fechaDesembolso)}</strong></div>
+          <div class="kv"><span>TEA</span><strong>${p.tea}%</strong></div>
+          <div class="kv"><span>Cuota mensual</span><strong>${soles(p.cuotaMensual)}</strong></div>
+          <div class="kv"><span>Solicitud de origen</span><strong>${esc(p.codigoSolicitud)}</strong></div>`;
+      }
+      iconos();
+    };
+    cont.querySelectorAll('[data-tab]').forEach(b => b.addEventListener('click', () => {
+      pestana = b.dataset.tab;
+      cont.querySelectorAll('[data-tab]').forEach(x => x.classList.toggle('activo', x === b));
+      pintarTab();
+    }));
+    cont.addEventListener('click', async e => {
+      const b = e.target.closest('[data-pagar]');
+      if (!b) return;
+      const cuota = p.cuotas.find(c => c.id === Number(b.dataset.pagar));
+      const ok = await confirmar({ titulo: 'Registrar pago de la cuota N° ' + cuota.numero,
+        html: `<p class="txt-muted">Se enviará ${soles(cuota.cuota)} a la pasarela simulada en nombre de ${esc(p.clienteNombre)}.</p>`, textoConfirmar: 'Registrar pago' });
+      if (!ok) return;
+      try {
+        const r = await api('/api/cuotas/' + cuota.id + '/pago', { method: 'POST', body: { medioPago: 'Registro administrativo' } });
+        toast(r.estado === 'EXITOSO' ? 'Pago registrado · ' + r.referenciaExterna : 'La pasarela rechazó el pago', r.estado === 'EXITOSO' ? 'ok' : 'error');
+        cargar();
+      } catch (err) { toast(err.message, 'error'); }
+    });
+    pintarTab();
+    iconos();
+  } catch (err) {
+    mostrarError(cont, err);
+  }
+}
+
+$('tbody').addEventListener('click', e => {
+  const fila = e.target.closest('[data-id]');
+  if (!fila) return;
+  seleccion = Number(fila.dataset.id);
+  history.replaceState(null, '', '?id=' + seleccion);
+  pintarLista();
+  pintarDetalle();
+});
+$('tbody').addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches('[data-id]')) e.target.click(); });
+$('buscar').addEventListener('input', pintarLista);
+$('f-estado').addEventListener('change', pintarLista);
+$('btn-exportar').addEventListener('click', () => descargarCSV('prestamos.csv', [
+  ['Préstamo', 'Cliente', 'DNI', 'Monto', 'Saldo', 'TEA', 'Plazo', 'Cuotas pagadas', 'Estado'],
+  ...prestamos.map(p => [p.codigo, p.clienteNombre, p.clienteDni, p.montoAprobado, p.saldoPendiente, p.tea, p.plazoMeses, p.cuotasPagadas, p.estado])
+]));
+
+async function cargar() {
+  try {
+    [prestamos, pagos] = await Promise.all([api('/api/prestamos'), api('/api/pagos')]);
+    const vigentes = prestamos.filter(p => p.estado === 'VIGENTE');
+    const porVencer = vigentes.filter(p => { const d = diasHasta(p.proximaCuotaFecha); return d !== null && d >= 0 && d <= 7; }).length;
+    const vencidos = vigentes.filter(p => diasHasta(p.proximaCuotaFecha) < 0).length;
+    const hoy = pagos.filter(x => aFecha(x.fechaPago).toDateString() === new Date().toDateString());
+    $('kpis').innerHTML = `
+      <div class="kpi"><div class="kpi-label">Préstamos activos</div><div class="kpi-icon tint-teal">${icono('landmark')}</div>
+        <div class="kpi-value">${vigentes.length}</div><div class="kpi-hint">${solesCorto(vigentes.reduce((a, p) => a + Number(p.saldoPendiente), 0))} de saldo</div></div>
+      <div class="kpi"><div class="kpi-label">Cuotas por vencer</div><div class="kpi-icon tint-amber">${icono('calendar-clock')}</div>
+        <div class="kpi-value">${porVencer}</div><div class="kpi-hint">Próximos 7 días</div></div>
+      <div class="kpi"><div class="kpi-label">Cuotas vencidas</div><div class="kpi-icon tint-red">${icono('circle-alert')}</div>
+        <div class="kpi-value">${vencidos}</div><div class="kpi-hint">Préstamos con atraso</div></div>
+      <div class="kpi"><div class="kpi-label">Pagos del día</div><div class="kpi-icon tint-green">${icono('credit-card')}</div>
+        <div class="kpi-value">${hoy.length}</div><div class="kpi-hint">${hoy.filter(x => x.estado === 'EXITOSO').length} exitosos</div></div>`;
+    if (!seleccion && vigentes.length) seleccion = vigentes[0].id;
+    pintarLista();
+    pintarDetalle();
+  } catch (err) {
+    mostrarError('#kpis', err);
+  }
+}
+
+if (usuario) cargar();
+</script>
+</body>
+</html>

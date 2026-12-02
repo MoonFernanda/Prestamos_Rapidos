@@ -1,0 +1,396 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Crédito Ágil</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../css/app.css">
+</head>
+<body data-base="../">
+<div class="app">
+  <aside class="sidebar" id="sidebar"></aside>
+  <main class="main">
+    <header class="topbar" id="topbar"></header>
+    <div class="content">
+      <div class="wizard" aria-hidden="true">
+        <span class="on"><span class="n">1</span>Datos del préstamo</span><span class="line"></span>
+        <span><span class="n">2</span>Información financiera</span><span class="line"></span>
+        <span><span class="n">3</span>Confirmación</span>
+      </div>
+      <div class="split">
+        <form class="card" id="form" novalidate>
+          <div class="card-head">
+            <div><h2>Datos del préstamo</h2><p>Los campos marcados con * son obligatorios</p></div>
+            <span class="badge b-gray sin-punto" id="estado-borrador">Borrador</span>
+          </div>
+          <div class="stack" style="gap:18px">
+            <div class="field">
+              <label for="monto">Monto solicitado *</label>
+              <div class="input-icon"><i data-lucide="banknote"></i><input class="input" id="monto" type="number" min="300" max="50000" step="100" value="5000"></div>
+              <input type="range" id="rango" min="300" max="50000" step="100" value="5000" aria-label="Monto solicitado">
+              <div class="row between help"><span>S/ 300</span><span id="texto-tope">Tu tope depende de tu sueldo mensual</span><span id="tope-max">S/ 50,000</span></div>
+              <div id="aviso-automatico" style="margin-top:8px"></div>
+            </div>
+            <div class="form-grid">
+              <div class="field">
+                <label for="plazo">Plazo *</label>
+                <select class="input" id="plazo"></select>
+                <span class="help">Puedes elegir un plazo de 1 a 60 meses.</span>
+              </div>
+              <div class="field">
+                <label for="categoria">Motivo *</label>
+                <select class="input" id="categoria">
+                  <option>Educación</option><option>Mejora del hogar</option><option>Capital de trabajo</option>
+                  <option>Equipos para emprendimiento</option><option>Salud</option><option>Consolidación de deudas</option><option>Otro</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="ingreso">Ingreso mensual *</label>
+                <div class="input-icon"><i data-lucide="wallet"></i><input class="input" id="ingreso" type="number" min="0" step="0.01"></div>
+                <span class="help">Ingreso neto promedio de los últimos 3 meses.</span>
+              </div>
+              <div class="field">
+                <label for="descripcion">Descripción del motivo</label>
+                <input class="input" id="descripcion" maxlength="200" placeholder="Ej.: compra de materiales para remodelar la cocina">
+                <span class="help"><span id="contador">0</span>/200 caracteres</span>
+              </div>
+            </div>
+            <div class="field">
+              <label>Documentos de sustento *</label>
+              <span class="help" style="margin-bottom:6px">PDF, JPG o PNG de hasta 5 MB. El analista los revisa antes de recomendar tu préstamo.</span>
+              <div class="doc-upload-grid">
+                <label class="doc-drop" id="drop-boleta">
+                  <input type="file" id="boleta" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png">
+                  <span class="doc-ico"><i data-lucide="receipt-text"></i></span>
+                  <span class="doc-txt"><strong>Boleta de pago</strong><small id="txt-boleta">Sustenta tu ingreso · haz clic o arrastra</small></span>
+                </label>
+                <label class="doc-drop" id="drop-recibo">
+                  <input type="file" id="recibo" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png">
+                  <span class="doc-ico"><i data-lucide="house"></i></span>
+                  <span class="doc-txt"><strong>Recibo de luz, agua o gas</strong><small id="txt-recibo">Respalda tu domicilio · haz clic o arrastra</small></span>
+                </label>
+              </div>
+              <div class="doc-upload-grid" style="margin-top:12px">
+                <div class="stack" style="gap:8px">
+                  <small class="txt-muted"><strong>Datos de la boleta</strong> (como figuran en el documento)</small>
+                  <div class="form-grid">
+                    <input class="input" type="month" id="b-periodo" aria-label="Periodo de pago" title="Periodo de pago">
+                    <input class="input" type="number" step="0.01" min="0" id="b-neto" placeholder="Neto a pagar S/" aria-label="Neto a pagar">
+                  </div>
+                  <input class="input" id="b-empleador" maxlength="150" placeholder="Empleador" aria-label="Empleador">
+                </div>
+                <div class="stack" style="gap:8px">
+                  <small class="txt-muted"><strong>Datos del recibo</strong> (máximo 3 meses de emitido)</small>
+                  <div class="form-grid">
+                    <select class="input" id="r-servicio" aria-label="Servicio"><option value="">Servicio…</option>
+                      <option value="LUZ">Luz</option><option value="AGUA">Agua</option><option value="GAS">Gas</option></select>
+                    <input class="input" type="date" id="r-emision" aria-label="Fecha de emisión" title="Fecha de emisión">
+                  </div>
+                  <input class="input" id="r-direccion" maxlength="300" placeholder="Dirección que figura en el recibo" aria-label="Dirección del recibo">
+                  <label class="check"><input type="checkbox" id="r-tercero"><span>Está a nombre de otra persona</span></label>
+                  <input class="input" id="r-parentesco" maxlength="60" placeholder="Parentesco o relación (ej.: madre)" hidden aria-label="Parentesco">
+                </div>
+              </div>
+            </div>
+            <div class="field">
+              <label>Declaración jurada *</label>
+              <div id="texto-declaracion" style="border:1px solid var(--line);border-radius:12px;padding:12px 14px;font-size:13px;max-height:190px;overflow:auto;background:#fafcfe">Cargando declaración…</div>
+              <label class="check" style="margin-top:8px"><input type="checkbox" id="declaracion">
+                <span><strong>Declaro bajo juramento que lo anterior es verdadero</strong><br>
+                <span class="txt-muted">Se registrará con la fecha, la hora y tu dirección IP. Podrás descargarla en PDF.</span></span></label>
+            </div>
+            <div id="errores"></div>
+            <label class="check"><input type="checkbox" id="consentimiento">
+              <span><strong>Autorizo la consulta de mi información crediticia</strong><br>
+              <span class="txt-muted">Acepto que Crédito Ágil consulte Buró y SBS mediante integraciones simuladas y use datos ficticios solo con fines académicos.</span></span></label>
+            <div class="row between">
+              <small class="txt-muted" id="info-borrador"></small>
+              <div class="row">
+                <button type="button" class="btn btn-outline" id="btn-borrador">Guardar borrador</button>
+                <button type="submit" class="btn btn-primary" id="btn-enviar"><i data-lucide="send"></i>Enviar solicitud</button>
+              </div>
+            </div>
+          </div>
+        </form>
+
+        <aside class="stack">
+          <div class="dark-card">
+            <h2>Cuota estimada</h2>
+            <small>Simulación referencial, no constituye aprobación</small>
+            <div class="big-money" id="sim-cuota">—</div>
+            <small id="sim-plazo">mensuales</small>
+            <div id="sim-limite" style="margin-top:10px;font-size:12.5px"></div>
+            <div style="margin-top:14px">
+              <div class="kv"><span>Monto solicitado</span><strong id="sim-monto">—</strong></div>
+              <div class="kv"><span>TEA referencial</span><strong id="sim-tea">—</strong></div>
+              <div class="kv"><span>Intereses estimados</span><strong id="sim-intereses">—</strong></div>
+              <div class="kv"><span>Total estimado</span><strong id="sim-total">—</strong></div>
+            </div>
+          </div>
+          <div class="card">
+            <div class="card-head"><h2>Antes de enviar</h2></div>
+            <div class="stack" style="gap:10px" id="checklist"></div>
+          </div>
+        </aside>
+      </div>
+    </div>
+  </main>
+</div>
+
+<script src="https://unpkg.com/lucide@latest/dist/umd/lucide.min.js"></script>
+<script src="../js/config.js"></script>
+<script src="../js/api.js"></script>
+<script src="../js/ui.js"></script>
+<script>
+const usuario = iniciarPagina({ rol: 'ROLE_CLIENTE', activo: 'nueva', titulo: 'Nueva solicitud de préstamo', subtitulo: 'Completa la información para calcular y enviar tu solicitud' });
+const $ = id => document.getElementById(id);
+let perfil = null;
+let temporizador = null;
+const archivos = { boleta: null, recibo: null };
+
+/** Zona de carga de un documento: clic o arrastrar y soltar. */
+function prepararCarga(clave, textoInicial) {
+  const input = $(clave);
+  const zona = $('drop-' + clave);
+  const texto = $('txt-' + clave);
+  const actualizar = archivo => {
+    archivos[clave] = archivo || null;
+    const error = archivo ? validarArchivo(archivo) : null;
+    zona.classList.toggle('listo', !!archivo && !error);
+    zona.classList.toggle('invalido', !!error);
+    texto.textContent = !archivo ? textoInicial : error ? error : `${archivo.name} · ${tamanoArchivo(archivo.size)}`;
+    texto.title = texto.textContent;
+    checklist();
+  };
+  input.addEventListener('change', () => actualizar(input.files[0]));
+  ['dragenter', 'dragover'].forEach(ev => zona.addEventListener(ev, e => { e.preventDefault(); zona.classList.add('arrastrando'); }));
+  ['dragleave', 'drop'].forEach(ev => zona.addEventListener(ev, () => zona.classList.remove('arrastrando')));
+  zona.addEventListener('drop', e => {
+    e.preventDefault();
+    if (e.dataTransfer.files.length) actualizar(e.dataTransfer.files[0]);
+  });
+}
+prepararCarga('boleta', 'Sustenta tu ingreso · haz clic o arrastra');
+prepararCarga('recibo', 'Respalda tu domicilio · haz clic o arrastra');
+$('r-tercero').addEventListener('change', () => { $('r-parentesco').hidden = !$('r-tercero').checked; });
+$('r-emision').max = new Date().toISOString().slice(0, 10);
+
+/** Datos declarados de cada documento (opcionales: el analista los confirma al revisar). */
+function datosDeclarados() {
+  const nombre = perfil ? `${perfil.nombres} ${perfil.apellidos}` : null;
+  const boleta = { periodo: $('b-periodo').value || null, montoDocumento: $('b-neto').value ? Number($('b-neto').value) : null,
+                   empleador: $('b-empleador').value.trim() || null, titularDocumento: nombre };
+  const tercero = $('r-tercero').checked;
+  const recibo = { tipoServicio: $('r-servicio').value || null, fechaEmision: $('r-emision').value || null,
+                   direccionDocumento: $('r-direccion').value.trim() || null,
+                   titularDocumento: tercero ? null : nombre, titularEsCliente: tercero ? false : null,
+                   parentescoTitular: tercero ? ($('r-parentesco').value.trim() || null) : null };
+  return { boleta, recibo };
+}
+
+for (let m = 1; m <= 60; m++) {
+  $('plazo').insertAdjacentHTML('beforeend', `<option value="${m}" ${m === 12 ? 'selected' : ''}>${m} ${m === 1 ? 'mes' : 'meses'}</option>`);
+}
+
+function checklist() {
+  const items = [
+    [perfil && perfil.celular, 'Datos personales registrados'],
+    [Number($('ingreso').value) > 0, 'Ingreso mensual mayor a 0'],
+    [archivos.boleta && !validarArchivo(archivos.boleta), 'Boleta de pago adjunta'],
+    [archivos.recibo && !validarArchivo(archivos.recibo), 'Recibo de luz, agua o gas adjunto'],
+    [montoDentroDelTope(), 'Monto dentro de tu tope según sueldo'],
+    [cuotaDentroDelLimite, 'Cuota dentro del límite de tu sueldo'],
+    [$('declaracion').checked, 'Declaración jurada aceptada'],
+    [$('consentimiento').checked, 'Autorización de consulta crediticia']
+  ];
+  $('checklist').innerHTML = items.map(([ok, texto]) =>
+    `<div class="row" style="gap:8px;font-size:13px">${icono(ok ? 'circle-check' : 'circle-dashed')}<span class="${ok ? '' : 'txt-muted'}">${texto}</span></div>`).join('');
+  $('checklist').querySelectorAll('i').forEach((i, n) => i.style.color = items[n][0] ? 'var(--green)' : 'var(--amber)');
+  iconos();
+}
+
+function simular() {
+  clearTimeout(temporizador);
+  temporizador = setTimeout(async () => {
+    const monto = Number($('monto').value);
+    const plazo = Number($('plazo').value);
+    if (!(monto > 0) || plazo < 1 || plazo > 60) return;
+    try {
+      const ingreso = Number($('ingreso').value);
+      const s = await api(`/api/solicitudes/simular?monto=${monto}&plazo=${plazo}` + (ingreso > 0 ? `&ingresoMensual=${ingreso}` : ''));
+      cuotaDentroDelLimite = s.dentroDelLimite;
+      $('sim-cuota').textContent = soles(s.cuota);
+      $('sim-cuota').style.color = s.dentroDelLimite ? '' : '#fca5a5';
+      $('sim-limite').innerHTML = ingreso > 0
+        ? (s.dentroDelLimite
+            ? `<span style="color:#86efac">✔ Dentro del límite: tu cuota puede llegar hasta ${soles(s.cuotaMaximaPermitida)}</span>`
+            : `<span style="color:#fca5a5">✘ ${esc(s.aviso)}</span>`)
+        : '<span style="opacity:.8">Ingresa tu sueldo mensual para ver el límite de tu cuota.</span>';
+      checklist();
+      $('sim-plazo').textContent = `mensuales por ${s.plazoMeses} ${s.plazoMeses === 1 ? 'mes' : 'meses'}`;
+      $('sim-monto').textContent = soles(s.monto);
+      $('sim-tea').textContent = s.tea + '%';
+      $('sim-intereses').textContent = soles(s.totalIntereses);
+      $('sim-total').textContent = soles(s.totalPagar);
+    } catch (err) {
+      $('sim-cuota').textContent = '—';
+      $('sim-limite').textContent = '';
+    }
+  }, 300);
+}
+
+$('monto').addEventListener('input', () => { $('rango').value = $('monto').value; simular(); });
+$('rango').addEventListener('input', () => { $('monto').value = $('rango').value; simular(); });
+$('plazo').addEventListener('change', simular);
+$('ingreso').addEventListener('input', checklist);
+$('consentimiento').addEventListener('change', checklist);
+$('declaracion').addEventListener('change', checklist);
+
+/* ---------- Tope según el sueldo y aviso de decisión automática ---------- */
+/** Resultado de la última simulación: la cuota no puede superar 1/3 del sueldo (configurable en el servidor). */
+let cuotaDentroDelLimite = true;
+let politica = null;
+function montoDentroDelTope() {
+  if (!politica) return true;
+  const monto = Number($('monto').value);
+  return monto >= Number(politica.montoMinimo) && monto <= topeSegunSueldo(politica, $('ingreso').value).tope;
+}
+function pintarTope() {
+  if (!politica) return;
+  const { tope, veces } = topeSegunSueldo(politica, $('ingreso').value);
+  const monto = Number($('monto').value);
+  $('rango').max = Math.max(Number(politica.montoMinimo), tope);
+  $('tope-max').textContent = soles(tope);
+  $('texto-tope').innerHTML = tope > 0
+    ? `Tu tope: <strong>${soles(tope)}</strong> (${veces} veces tu sueldo)`
+    : 'Ingresa tu sueldo mensual para ver tu tope';
+  $('texto-tope').style.color = monto > tope ? 'var(--red)' : '';
+  const auto = monto > 0 && monto <= Number(politica.aprobacionAutomaticaMontoMaximo)
+    && Number($('ingreso').value) >= Number(politica.aprobacionAutomaticaIngresoMinimo);
+  $('aviso-automatico').innerHTML = auto
+    ? `<div class="alert alert-info" style="padding:8px 12px">${icono('zap')}<span>Por el monto y tu sueldo, esta solicitud puede <strong>aprobarse automáticamente</strong> si tu evaluación de riesgo no es alta. El desembolso requiere validar tus documentos.</span></div>`
+    : '';
+  iconos();
+  checklist();
+}
+['monto', 'rango', 'ingreso'].forEach(id => $(id).addEventListener('input', pintarTope));
+$('ingreso').addEventListener('input', simular);
+$('descripcion').addEventListener('input', () => $('contador').textContent = $('descripcion').value.length);
+
+function datosFormulario() {
+  return {
+    monto: $('monto').value, plazo: $('plazo').value, categoria: $('categoria').value,
+    ingreso: $('ingreso').value, descripcion: $('descripcion').value
+  };
+}
+
+$('btn-borrador').addEventListener('click', () => {
+  localStorage.setItem('ca_borrador_solicitud', JSON.stringify(datosFormulario()));
+  const hora = new Date().toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit' });
+  $('info-borrador').textContent = 'Borrador guardado en este navegador · ' + hora + ' (los archivos no se guardan en el borrador)';
+  toast('Borrador guardado', 'ok');
+});
+
+function validar() {
+  const errores = [];
+  const monto = Number($('monto').value);
+  const plazo = Number($('plazo').value);
+  if (!(monto > 0)) errores.push('El monto debe ser mayor a 0.');
+  if (!(plazo >= 1 && plazo <= 60)) errores.push('El plazo debe estar entre 1 y 60 meses.');
+  if (!(Number($('ingreso').value) > 0)) errores.push('El ingreso mensual debe ser mayor a 0.');
+  if (politica) {
+    const { tope, veces } = topeSegunSueldo(politica, $('ingreso').value);
+    if (monto < Number(politica.montoMinimo)) errores.push('El monto mínimo es ' + soles(politica.montoMinimo) + '.');
+    else if (monto > tope) errores.push(`Con tu sueldo puedes solicitar hasta ${soles(tope)} (${veces} veces tu sueldo).`);
+  }
+  if (!cuotaDentroDelLimite) errores.push('La cuota mensual supera el límite permitido para tu sueldo: reduce el monto o amplía el plazo.');
+  if (!$('declaracion').checked) errores.push('Debes aceptar la declaración jurada.');
+  const errBoleta = validarArchivo(archivos.boleta);
+  const errRecibo = validarArchivo(archivos.recibo);
+  if (!archivos.boleta) errores.push('Adjunta tu boleta de pago.');
+  else if (errBoleta) errores.push('Boleta de pago: ' + errBoleta);
+  if (!archivos.recibo) errores.push('Adjunta tu recibo de luz, agua o gas.');
+  else if (errRecibo) errores.push('Recibo: ' + errRecibo);
+  if ($('r-emision').value && $('r-emision').value > new Date().toISOString().slice(0, 10)) errores.push('La fecha de emisión del recibo no puede ser futura.');
+  if ($('r-tercero').checked && !$('r-parentesco').value.trim()) errores.push('Indica el parentesco o relación con el titular del recibo.');
+  $('drop-boleta').classList.toggle('invalido', !!errBoleta);
+  $('drop-recibo').classList.toggle('invalido', !!errRecibo);
+  if (!$('consentimiento').checked) errores.push('Debes autorizar la consulta de tu información crediticia.');
+  $('monto').classList.toggle('invalido', !(monto > 0));
+  $('ingreso').classList.toggle('invalido', !(Number($('ingreso').value) > 0));
+  return errores;
+}
+
+$('form').addEventListener('submit', async e => {
+  e.preventDefault();
+  $('errores').innerHTML = '';
+  const errores = validar();
+  if (errores.length) {
+    mostrarError('#errores', new ApiError(400, { error: 'Revisa los datos de tu solicitud:', detalles: errores }));
+    return;
+  }
+  const descripcion = $('descripcion').value.trim();
+  const motivo = (descripcion ? `${$('categoria').value} - ${descripcion}` : $('categoria').value).slice(0, 255);
+  try {
+    // multipart: "datos" (JSON) + los dos archivos
+    const fd = new FormData();
+    fd.append('datos', new Blob([JSON.stringify({
+      monto: Number($('monto').value),
+      plazoMeses: Number($('plazo').value),
+      motivo,
+      ingresoMensual: Number($('ingreso').value),
+      consentimientoConsulta: true,
+      declaracionJurada: true
+    })], { type: 'application/json' }));
+    fd.append('boletaPago', archivos.boleta);
+    fd.append('reciboServicio', archivos.recibo);
+    const { boleta, recibo } = datosDeclarados();
+    fd.append('datosBoleta', new Blob([JSON.stringify(boleta)], { type: 'application/json' }));
+    fd.append('datosRecibo', new Blob([JSON.stringify(recibo)], { type: 'application/json' }));
+    const s = await conCarga($('btn-enviar'), 'Enviando…', () => api('/api/solicitudes', { method: 'POST', body: fd }));
+    localStorage.removeItem('ca_borrador_solicitud');
+    window.location.href = 'seguimiento.html?id=' + s.id + '&nueva=1' + (['APROBADA', 'RECHAZADA'].includes(s.estado) ? '&auto=' + s.estado : '');
+  } catch (err) {
+    mostrarError('#errores', err);
+  }
+});
+
+async function iniciar() {
+  try {
+    perfil = await api('/api/clientes/me');
+    $('ingreso').value = perfil.ingresoMensual;
+    if (perfil.direccion) $('r-direccion').placeholder = 'Dirección del recibo (registrada: ' + perfil.direccion + ')';
+  } catch (err) { /* el formulario sigue disponible */ }
+  try {
+    const [p, dj] = await Promise.all([politicaCredito(), api('/api/catalogos/declaracion-jurada')]);
+    politica = p;
+    $('texto-declaracion').innerHTML = `<strong>${esc(dj.encabezado)}</strong>
+      <ol style="margin:8px 0 0;padding-left:20px">${dj.clausulas.map(c => `<li style="margin-bottom:4px">${esc(c)}</li>`).join('')}</ol>
+      <small class="txt-muted">Versión ${esc(dj.version)}</small>`;
+    pintarTope();
+  } catch (err) { $('texto-declaracion').textContent = 'No se pudo cargar la declaración jurada. Recarga la página.'; }
+  const qs = new URLSearchParams(location.search);
+  const qMonto = Number(qs.get('monto')), qPlazo = Number(qs.get('plazo'));
+  const borrador = localStorage.getItem('ca_borrador_solicitud');
+  if (qMonto >= 300 && qPlazo >= 1 && qPlazo <= 60) {
+    // Viene del simulador: se precargan monto y plazo (tiene prioridad sobre el borrador)
+    $('monto').value = qMonto; $('rango').value = qMonto; $('plazo').value = qPlazo;
+    $('info-borrador').textContent = 'Datos precargados desde el simulador.';
+  } else if (borrador) {
+    const b = JSON.parse(borrador);
+    $('monto').value = b.monto; $('rango').value = b.monto; $('plazo').value = b.plazo;
+    $('categoria').value = b.categoria; $('ingreso').value = b.ingreso; $('descripcion').value = b.descripcion;
+    $('contador').textContent = b.descripcion.length;
+    $('info-borrador').textContent = 'Se recuperó tu borrador guardado.';
+  }
+  checklist();
+  simular();
+}
+
+if (usuario) iniciar();
+</script>
+</body>
+</html>

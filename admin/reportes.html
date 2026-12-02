@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Reportes gerenciales · Crédito Ágil</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../css/app.css">
+</head>
+<body data-base="../">
+<div class="app">
+  <aside class="sidebar" id="sidebar"></aside>
+  <main class="main">
+    <header class="topbar" id="topbar"></header>
+    <div class="content" id="reporte">
+      <section class="card no-print">
+        <div class="card-head"><div><h2>Filtros del reporte</h2><p>Acota el periodo y el tipo de solicitudes</p></div>
+          <button type="button" class="btn btn-outline btn-sm" id="btn-imprimir"><i data-lucide="printer"></i>Imprimir esta pantalla</button></div>
+        <div class="form-grid" style="grid-template-columns:repeat(auto-fit,minmax(170px,1fr))">
+          <div class="field"><label for="f-desde">Desde</label><input class="input" type="date" id="f-desde"></div>
+          <div class="field"><label for="f-hasta">Hasta</label><input class="input" type="date" id="f-hasta"></div>
+          <div class="field"><label for="f-estado">Estado</label><select class="input" id="f-estado"><option value="">Todos</option></select></div>
+          <div class="field"><label for="f-riesgo">Riesgo</label><select class="input" id="f-riesgo">
+            <option value="">Todos</option><option value="RIESGO_BAJO">Bajo</option><option value="RIESGO_MEDIO">Medio</option><option value="RIESGO_ALTO">Alto</option></select></div>
+        </div>
+        <div class="row" style="margin-top:12px"><button type="button" class="btn-link" id="btn-30">Últimos 30 días</button>
+          <button type="button" class="btn-link" id="btn-mes">Este mes</button><button type="button" class="btn-link" id="btn-limpiar">Quitar filtros</button></div>
+      </section>
+      <section class="card no-print" aria-labelledby="t-desc">
+        <div class="card-head"><div><h2 id="t-desc">Descargar reportes</h2><p>Respetan las fechas y filtros de arriba. Excel abre con formato; PDF se genera desde el diálogo de impresión.</p></div></div>
+        <div class="descargas" id="descargas"></div>
+      </section>
+      <p class="solo-print txt-muted" id="periodo-print"></p>
+      <section class="card" id="card-ganancias" aria-labelledby="t-ganancias">
+        <div class="card-head"><div><h2 id="t-ganancias">Ganancias del negocio</h2><p>Intereses de los préstamos desembolsados en el periodo (simulado: no descuenta costos ni mora)</p></div></div>
+        <div id="ganancias"><div class="loading">Cargando…</div></div>
+      </section>
+      <div class="kpis" id="kpis" style="margin-top:20px"><div class="loading">Cargando…</div></div>
+      <div class="gr-grid">
+        <section class="card"><div class="card-head"><div><h2>Solicitudes por estado</h2><p id="sub-estado"></p></div></div><div id="g-estado"></div></section>
+        <section class="card"><div class="card-head"><div><h2>Nivel de riesgo</h2><p>Según la evaluación automática</p></div></div><div id="g-riesgo"></div></section>
+        <section class="card"><div class="card-head"><div><h2>Solicitudes en el tiempo</h2><p id="sub-tiempo"></p></div></div><div id="g-tiempo"></div></section>
+        <section class="card"><div class="card-head"><div><h2>Monto solicitado por estado</h2><p>Suma en soles</p></div></div><div id="g-monto"></div></section>
+      </div>
+      <section class="card flush" style="margin-top:20px">
+        <div class="card-head"><div><h2>Detalle de solicitudes</h2><p id="sub-tabla"></p></div></div>
+        <div class="table-wrap"><table class="table"><thead><tr><th>Código</th><th>Fecha</th><th>Cliente</th><th>Monto</th><th>Plazo</th><th>Riesgo</th><th>Estado</th></tr></thead>
+          <tbody id="tabla"></tbody></table></div>
+      </section>
+    </div>
+  </main>
+</div>
+<script src="https://unpkg.com/lucide@latest/dist/umd/lucide.min.js"></script>
+<script src="../js/config.js"></script>
+<script src="../js/api.js"></script>
+<script src="../js/ui.js"></script>
+<script src="../js/graficos.js"></script>
+<script>
+const usuario = iniciarPagina({ rol: 'ROLE_ADMIN', activo: 'reportes', titulo: 'Reportes gerenciales', subtitulo: 'Estadísticas, gráficos y reportes de préstamos por periodo' });
+const $ = id => document.getElementById(id);
+const RIESGO = { RIESGO_BAJO: 'Bajo', RIESGO_MEDIO: 'Medio', RIESGO_ALTO: 'Alto' };
+let solicitudes = [], prestamos = [];
+
+const dia = v => String(v || '').slice(0, 10);
+const iso = d => d.toISOString().slice(0, 10);
+const hoyIso = () => { const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return iso(d); };
+
+function filtradas() {
+  const desde = $('f-desde').value, hasta = $('f-hasta').value, est = $('f-estado').value, rie = $('f-riesgo').value;
+  return solicitudes.filter(s => (!desde || dia(s.fechaSolicitud) >= desde) && (!hasta || dia(s.fechaSolicitud) <= hasta)
+    && (!est || s.estado === est) && (!rie || s.nivelRiesgo === rie));
+}
+const suma = (l, f) => l.reduce((a, x) => a + Number(f(x) || 0), 0);
+const agrupar = (l, f) => l.reduce((m, x) => { const k = f(x); m[k] = (m[k] || 0) + 1; return m; }, {});
+
+function pintar() {
+  if ($('descargas').children.length) actualizarDetalles();
+  const L = filtradas();
+  const desde = $('f-desde').value, hasta = $('f-hasta').value;
+  const rango = desde || hasta ? `Periodo: ${desde ? fecha(desde) : 'inicio'} – ${hasta ? fecha(hasta) : 'hoy'}` : 'Periodo: todo el historial';
+  $('periodo-print').textContent = rango + ' · Generado el ' + fechaHora(new Date().toISOString()) + ' · Datos ficticios';
+  const aprobadas = L.filter(s => ['APROBADA', 'DESEMBOLSADA'].includes(s.estado));
+  const decididas = L.filter(s => ['APROBADA', 'DESEMBOLSADA', 'RECHAZADA'].includes(s.estado));
+  const tasa = decididas.length ? Math.round(aprobadas.length * 100 / decididas.length) : null;
+  $('kpis').innerHTML = `
+    <div class="kpi"><div class="kpi-label">Solicitudes</div><div class="kpi-icon tint-teal">${icono('files')}</div><div class="kpi-value">${L.length}</div><div class="kpi-hint">${rango}</div></div>
+    <div class="kpi"><div class="kpi-label">Monto solicitado</div><div class="kpi-icon tint-amber">${icono('banknote')}</div><div class="kpi-value">${solesCorto(suma(L, s => s.monto))}</div><div class="kpi-hint">Promedio ${L.length ? soles(suma(L, s => s.monto) / L.length) : '—'}</div></div>
+    <div class="kpi"><div class="kpi-label">Monto aprobado</div><div class="kpi-icon tint-green">${icono('circle-check')}</div><div class="kpi-value">${solesCorto(suma(aprobadas, s => s.monto))}</div><div class="kpi-hint">${aprobadas.length} aprobadas/desembolsadas</div></div>
+    <div class="kpi"><div class="kpi-label">Tasa de aprobación</div><div class="kpi-icon tint-purple">${icono('percent')}</div><div class="kpi-value">${tasa === null ? '—' : tasa + '%'}</div><div class="kpi-hint">Sobre ${decididas.length} decididas</div></div>`;
+
+  const porEstado = agrupar(L, s => s.estado);
+  $('sub-estado').textContent = L.length + ' solicitudes en el periodo';
+  $('g-estado').innerHTML = Graficos.dona(Object.keys(ESTADOS).filter(e => porEstado[e]).map(e => ({ etiqueta: ESTADOS[e][0], valor: porEstado[e] })), { titulo: 'Solicitudes por estado' });
+  const porRiesgo = agrupar(L, s => s.nivelRiesgo || 'SIN');
+  $('g-riesgo').innerHTML = Graficos.dona([['RIESGO_BAJO', '#16a34a'], ['RIESGO_MEDIO', '#d97706'], ['RIESGO_ALTO', '#dc2626'], ['SIN', '#94a3b8']]
+    .filter(([k]) => porRiesgo[k]).map(([k, color]) => ({ etiqueta: RIESGO[k] || 'Sin evaluar', valor: porRiesgo[k], color })), { titulo: 'Nivel de riesgo' });
+
+  const dias = desde && hasta ? (new Date(hasta) - new Date(desde)) / 86400000 : 999;
+  const porDia = dias <= 45;
+  const clave = s => porDia ? dia(s.fechaSolicitud) : dia(s.fechaSolicitud).slice(0, 7);
+  const g = agrupar(L, clave);
+  $('sub-tiempo').textContent = porDia ? 'Por día' : 'Por mes';
+  $('g-tiempo').innerHTML = Graficos.linea(Object.keys(g).sort().map(k => ({ etiqueta: porDia ? k.slice(5) : k, valor: g[k] })), { titulo: 'Solicitudes en el tiempo' });
+  const montos = {};
+  L.forEach(s => { montos[s.estado] = (montos[s.estado] || 0) + Number(s.monto); });
+  $('g-monto').innerHTML = Graficos.barrasH(Object.keys(ESTADOS).filter(e => montos[e]).map(e => ({ etiqueta: ESTADOS[e][0], valor: montos[e] })), { formato: soles });
+
+  $('sub-tabla').textContent = L.length ? `${L.length} registro(s)` : '';
+  $('tabla').innerHTML = L.length ? L.map(s => `<tr><td><strong>${esc(s.codigo)}</strong></td><td>${fecha(s.fechaSolicitud)}</td><td>${esc(s.clienteNombre)}</td>
+    <td>${soles(s.monto)}</td><td>${s.plazoMeses} m</td><td>${RIESGO[s.nivelRiesgo] || '—'}</td><td>${badge(s.estado)}</td></tr>`).join('')
+    : `<tr><td colspan="7">${vacio('search-x', 'Sin resultados', 'Ninguna solicitud coincide con los filtros. Amplía el periodo o quita filtros.')}</td></tr>`;
+  iconos();
+}
+
+async function cargarGanancias() {
+  const q = new URLSearchParams();
+  if ($('f-desde').value) q.set('desde', $('f-desde').value);
+  if ($('f-hasta').value) q.set('hasta', $('f-hasta').value);
+  const turno = ++cargarGanancias.turno;
+  try {
+    const g = await api('/api/admin/ganancias' + (q.toString() ? '?' + q : ''));
+    if (turno !== cargarGanancias.turno) return;
+    ultimaGanancia = g; actualizarDetalles();
+    $('ganancias').innerHTML = `
+      <div class="kpis" style="margin-bottom:16px">
+        <div class="kpi"><div class="kpi-label">Intereses cobrados</div><div class="kpi-icon tint-green">${icono('circle-check')}</div><div class="kpi-value">${soles(g.interesesCobrados)}</div><div class="kpi-hint">Ganancia ya recibida</div></div>
+        <div class="kpi"><div class="kpi-label">Intereses por cobrar</div><div class="kpi-icon tint-amber">${icono('calendar-clock')}</div><div class="kpi-value">${soles(g.interesesPorCobrar)}</div><div class="kpi-hint">${Number(g.interesesVencidos) > 0 ? soles(g.interesesVencidos) + ' vencidos' : 'Sin cuotas vencidas'}</div></div>
+        <div class="kpi"><div class="kpi-label">Ganancia proyectada</div><div class="kpi-icon tint-teal">${icono('trending-up')}</div><div class="kpi-value">${soles(g.gananciaProyectada)}</div><div class="kpi-hint">Rentabilidad ${g.rentabilidadPorcentaje}% del capital</div></div>
+        <div class="kpi"><div class="kpi-label">Capital desembolsado</div><div class="kpi-icon tint-purple">${icono('banknote')}</div><div class="kpi-value">${soles(g.capitalDesembolsado)}</div><div class="kpi-hint">${g.prestamos} préstamo(s) · ${g.tasaRecuperacionPorcentaje}% recuperado</div></div>
+      </div>
+      <div class="gr-grid">
+        <div><h3 class="gr-sub">Intereses por mes</h3>${g.porMes.length ? Graficos.barras(g.porMes.map(m => ({ etiqueta: m.mes.slice(2), valor: Math.round(Number(m.interesCobrado)) })), { titulo: 'Intereses cobrados por mes (soles)', formato: n => 'S/ ' + n }) : '<p class="txt-muted gr-vacio">Sin préstamos desembolsados en el periodo.</p>'}</div>
+        <div><h3 class="gr-sub">Capital recuperado</h3>${Graficos.composicion([{ etiqueta: 'Recuperado', valor: Number(g.capitalRecuperado), color: '#16a34a' }, { etiqueta: 'Por recuperar', valor: Number(g.capitalPorRecuperar), color: '#94a3b8' }], { formato: soles })}
+          <p class="txt-muted" style="font-size:12.5px;margin-top:10px">Ganancia bruta = solo intereses. No incluye costos operativos, mora ni provisiones.</p></div>
+      </div>`;
+  } catch (err) { if (turno === cargarGanancias.turno) mostrarError('#ganancias', err); }
+  iconos();
+}
+cargarGanancias.turno = 0;
+
+/** Evita que Excel interprete una celda como fórmula (inyección CSV). */
+const seguro = v => /^[=+\-@\t\r]/.test(String(v ?? '')) ? "'" + v : v;
+
+const ENC_SOL = ['Código', 'Fecha', 'Cliente', 'DNI', 'Monto', 'Plazo (meses)', 'TEA %', 'Cuota estimada', 'Riesgo', 'Estado'];
+const ENC_PRE = ['Código', 'Solicitud', 'Cliente', 'DNI', 'Monto', 'TEA %', 'Plazo', 'Cuota mensual', 'Cuotas pagadas', 'Saldo pendiente', 'Estado', 'Desembolso'];
+const ENC_GAN = ['Mes', 'Intereses cobrados', 'Intereses programados'];
+let ultimaGanancia = null;
+const periodoTexto = () => { const d = $('f-desde').value, h = $('f-hasta').value; return d || h ? `Periodo: ${d || 'inicio'} al ${h || 'hoy'}` : 'Todo el historial'; };
+
+/** Cada reporte entrega sus filas ya listas: la primera fila son los encabezados. csv=true protege celdas contra fórmulas. */
+const REPORTES = {
+  solicitudes: { titulo: 'Reporte de solicitudes', archivo: 'reporte-solicitudes', hoja: 'Solicitudes', icono: 'files',
+    detalle: () => filtradas().length + ' solicitud(es) con los filtros actuales',
+    filas: csv => [ENC_SOL].concat(filtradas().map(s => [s.codigo, dia(s.fechaSolicitud), csv ? seguro(s.clienteNombre) : s.clienteNombre, s.clienteDni, Number(s.monto), s.plazoMeses, Number(s.tea), Number(s.cuotaEstimada), RIESGO[s.nivelRiesgo] || '', ESTADOS[s.estado][0]])) },
+  prestamos: { titulo: 'Reporte de préstamos desembolsados', archivo: 'reporte-prestamos', hoja: 'Préstamos', icono: 'landmark',
+    detalle: () => prestamosFiltrados().length + ' préstamo(s) en el periodo',
+    filas: csv => [ENC_PRE].concat(prestamosFiltrados().map(p => [p.codigo, p.codigoSolicitud, csv ? seguro(p.clienteNombre) : p.clienteNombre, p.clienteDni, Number(p.montoAprobado), Number(p.tea), p.plazoMeses, Number(p.cuotaMensual), p.cuotasPagadas, Number(p.saldoPendiente), p.estado, dia(p.fechaDesembolso)])) },
+  ganancias: { titulo: 'Reporte de ganancias del negocio', archivo: 'reporte-ganancias', hoja: 'Ganancias', icono: 'trending-up',
+    detalle: () => ultimaGanancia ? 'Ganancia proyectada ' + soles(ultimaGanancia.gananciaProyectada) : 'Calculando…',
+    filas: () => {
+      const g = ultimaGanancia; if (!g) return [ENC_GAN];
+      return [['Concepto', 'Monto (S/)', ''],
+        ['Capital desembolsado', Number(g.capitalDesembolsado), ''], ['Capital recuperado', Number(g.capitalRecuperado), ''], ['Capital por recuperar', Number(g.capitalPorRecuperar), ''],
+        ['Intereses cobrados', Number(g.interesesCobrados), ''], ['Intereses por cobrar', Number(g.interesesPorCobrar), ''], ['Intereses vencidos', Number(g.interesesVencidos), ''],
+        ['Ganancia proyectada', Number(g.gananciaProyectada), ''], ['Rentabilidad (%)', Number(g.rentabilidadPorcentaje), ''], ['Recuperación (%)', Number(g.tasaRecuperacionPorcentaje), ''],
+        ['', '', ''], ENC_GAN, ...g.porMes.map(m => [m.mes, Number(m.interesCobrado), Number(m.interesProgramado)])];
+    } }
+};
+function prestamosFiltrados() {
+  const desde = $('f-desde').value, hasta = $('f-hasta').value;
+  return prestamos.filter(p => (!desde || dia(p.fechaDesembolso) >= desde) && (!hasta || dia(p.fechaDesembolso) <= hasta));
+}
+function pintarDescargas() {
+  $('descargas').innerHTML = Object.entries(REPORTES).map(([k, r]) => `
+    <div class="desc-fila"><div class="ico-box">${icono(r.icono)}</div>
+      <div class="desc-info"><strong>${esc(r.titulo.replace('Reporte de ', '').replace(/^./, c => c.toUpperCase()))}</strong><span data-detalle="${k}">${esc(r.detalle())}</span></div>
+      <div class="desc-btns"><button type="button" class="btn btn-outline btn-sm" data-rep="${k}" data-fmt="csv">CSV</button>
+        <button type="button" class="btn btn-outline btn-sm" data-rep="${k}" data-fmt="xlsx">Excel</button>
+        <button type="button" class="btn btn-primary btn-sm" data-rep="${k}" data-fmt="pdf">PDF</button></div></div>`).join('');
+  iconos();
+}
+function actualizarDetalles() { document.querySelectorAll('[data-detalle]').forEach(e => { e.textContent = REPORTES[e.dataset.detalle].detalle(); }); }
+$('descargas').addEventListener('click', e => {
+  const b = e.target.closest('button[data-rep]'); if (!b) return;
+  const r = REPORTES[b.dataset.rep], fmt = b.dataset.fmt;
+  const filas = r.filas(fmt === 'csv');
+  if (filas.length < 2) { toast('No hay datos para este reporte con los filtros actuales.', 'error'); return; }
+  if (fmt === 'csv') descargarCSV(r.archivo + '.csv', filas);
+  else if (fmt === 'xlsx') descargarExcel(r.archivo + '.xlsx', r.hoja, filas);
+  else imprimirTabla(r.titulo, periodoTexto(), filas);
+});
+
+async function iniciar() {
+  try {
+    [solicitudes, prestamos] = await Promise.all([api('/api/solicitudes'), api('/api/prestamos')]);
+    $('f-estado').insertAdjacentHTML('beforeend', Object.keys(ESTADOS).map(e => `<option value="${e}">${esc(ESTADOS[e][0])}</option>`).join(''));
+    pintarDescargas();
+    pintar();
+    cargarGanancias();
+  } catch (err) { mostrarError('#kpis', err); }
+}
+['f-desde', 'f-hasta', 'f-estado', 'f-riesgo'].forEach(id => $(id).addEventListener('input', pintar));
+['f-desde', 'f-hasta'].forEach(id => $(id).addEventListener('input', cargarGanancias));
+$('btn-30').addEventListener('click', () => { const d = new Date(); d.setDate(d.getDate() - 30); $('f-desde').value = iso(d); $('f-hasta').value = hoyIso(); pintar(); cargarGanancias(); });
+$('btn-mes').addEventListener('click', () => { $('f-desde').value = hoyIso().slice(0, 8) + '01'; $('f-hasta').value = hoyIso(); pintar(); cargarGanancias(); });
+$('btn-limpiar').addEventListener('click', () => { ['f-desde', 'f-hasta', 'f-estado', 'f-riesgo'].forEach(id => $(id).value = ''); pintar(); cargarGanancias(); });
+$('btn-imprimir').addEventListener('click', () => window.print());
+if (usuario) iniciar();
+</script>
+</body>
+</html>
