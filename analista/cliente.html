@@ -1,0 +1,451 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Crédito Ágil</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../css/app.css">
+  <style>
+    #resultado:not(:empty) { display: flex; flex-direction: column; gap: 22px; }
+    #resultado .two { align-items: start; }
+    @media (max-width: 1600px) { #resultado .two { grid-template-columns: minmax(0, 1fr); } }
+  </style>
+</head>
+<body data-base="../">
+<div class="app">
+  <aside class="sidebar" id="sidebar"></aside>
+  <main class="main">
+    <header class="topbar" id="topbar"></header>
+    <div class="content">
+      <section class="card">
+        <form id="form-buscar" class="row" style="align-items:flex-end" novalidate>
+          <div class="field grow" style="max-width:420px">
+            <label for="dni">Buscar cliente por DNI</label>
+            <div class="input-icon"><i data-lucide="id-card"></i><input class="input" id="dni" inputmode="numeric" maxlength="8" placeholder="12345678" autocomplete="off"></div>
+          </div>
+          <button class="btn btn-primary" type="submit" id="btn-buscar"><i data-lucide="search"></i>Buscar</button>
+        </form>
+        <p class="txt-muted" style="font-size:12.5px;margin-top:10px">DNI de prueba: 12345678 (riesgo bajo) · 23456789 (medio) · 34567890 (alto) · 45678901 (ratio alto) · 56789012 (sin reporte en el Buró)</p>
+      </section>
+      <div id="resultado"></div>
+    </div>
+  </main>
+</div>
+
+<script src="https://unpkg.com/lucide@latest/dist/umd/lucide.min.js"></script>
+<script src="../js/config.js"></script>
+<script src="../js/api.js"></script>
+<script src="../js/ui.js"></script>
+<script>
+const usuario = iniciarPagina({ rol: 'ROLE_ANALISTA', activo: 'cliente', titulo: 'Evaluación de cliente', subtitulo: 'Consulta SBS y Buró simulados y evalúa el riesgo de la solicitud' });
+const $ = id => document.getElementById(id);
+const EVALUABLES = ['PENDIENTE', 'EN_EVALUACION', 'OBSERVADA'];
+let consulta = null;
+let solicitudSel = null;
+
+const CAL_COLOR = { NORMAL: 'b-green', CPP: 'b-amber', DEFICIENTE: 'b-red', DUDOSO: 'b-red', PERDIDA: 'b-red' };
+const REGLA_ESTILO = {
+  FAVORABLE: ['check', 'var(--green-bg)', 'var(--green)'],
+  INTERMEDIO: ['minus', 'var(--amber-bg)', 'var(--amber)'],
+  DESFAVORABLE: ['x', 'var(--red-bg)', 'var(--red)']
+};
+
+/* ---------- Bloques de información ---------- */
+function htmlCliente(c) {
+  const nombre = c.nombres + ' ' + c.apellidos;
+  return `<section class="card">
+    <div class="card-head">
+      <div class="row"><span class="avatar lg">${esc(iniciales(nombre))}</span>
+        <div><h2>${esc(nombre)}</h2><p>DNI ${esc(c.dni)} · ${esc(c.codigo)}</p></div></div>
+      ${badge(null, ['Identidad registrada', 'b-teal'])}
+    </div>
+    <div class="facts">
+      <div class="fact"><small>DNI</small><strong>${esc(c.dni)}</strong></div>
+      <div class="fact"><small>Nombres</small><strong>${esc(c.nombres)}</strong></div>
+      <div class="fact"><small>Apellidos</small><strong>${esc(c.apellidos)}</strong></div>
+      <div class="fact"><small>Correo</small><strong style="word-break:break-all">${esc(c.email)}</strong></div>
+      <div class="fact"><small>Celular</small><strong>${esc(c.celular)}</strong></div>
+      <div class="fact"><small>Ingreso declarado</small><strong>${soles(c.ingresoMensual)}</strong></div>
+      <div class="fact"><small>Ocupación</small><strong>${esc(c.ocupacion || '—')}</strong></div>
+    </div>
+  </section>`;
+}
+
+function htmlSbs(s, mensaje) {
+  if (!s) return `<section class="card"><div class="card-head"><h2>Reporte SBS</h2><span class="chip">${icono('database')}SIMULADO</span></div>
+    <div class="alert alert-warn">${icono('circle-alert')}<span>${esc(mensaje)}</span></div></section>`;
+  const dist = s.distribucion ? Object.entries(s.distribucion).map(([k, v]) => `${k} ${v}%`).join(' · ') : '';
+  return `<section class="card">
+    <div class="card-head"><div><h2>Reporte SBS</h2><p>Central de riesgos · proceso ${esc(s.fechaProceso)}</p></div><span class="chip">${icono('database')}SIMULADO</span></div>
+    <div class="row between" style="margin-bottom:14px">
+      <div><small class="txt-muted">Calificación crediticia</small><div style="margin-top:4px">${badge(null, [s.calificacionDescripcion + ' (' + s.calificacionCodigo + ')', CAL_COLOR[s.calificacion]])}</div></div>
+      <small class="txt-muted">${esc(dist)}</small>
+    </div>
+    <div class="facts" style="margin-bottom:14px">
+      <div class="fact"><small>Deuda total</small><strong>${soles(s.deudaTotal)}</strong></div>
+      <div class="fact"><small>Créditos activos</small><strong>${s.creditosActivos}</strong></div>
+      <div class="fact"><small>Días de atraso</small><strong class="${s.diasAtraso ? 'txt-red' : 'txt-green'}">${s.diasAtraso}</strong></div>
+      <div class="fact"><small>Entidades</small><strong>${s.numeroEntidades}</strong></div>
+    </div>
+    ${s.detalle.length ? `<div class="table-wrap"><table class="table">
+      <thead><tr><th>Entidad</th><th>Calif.</th><th class="num">Saldo</th><th class="num">Días venc.</th></tr></thead>
+      <tbody>${s.detalle.map(d => `<tr><td>${esc(d.entidad)}</td><td>${esc(d.calificacion)}</td><td class="num">${soles(d.saldoDeuda)}</td><td class="num">${d.diasVencidos}</td></tr>`).join('')}</tbody>
+    </table></div>` : '<p class="txt-muted">Sin deudas reportadas en el sistema financiero.</p>'}
+  </section>`;
+}
+
+function htmlBuro(b, mensaje) {
+  if (!b) return `<section class="card"><div class="card-head"><h2>Reporte del Buró</h2><span class="chip">${icono('database')}SIMULADO</span></div>
+    <div class="alert alert-warn">${icono('circle-alert')}<span>${esc(mensaje)}</span></div></section>`;
+  const color = b.score >= 700 ? '#16a34a' : b.score >= 400 ? '#d97706' : '#dc2626';
+  return `<section class="card">
+    <div class="card-head"><div><h2>Reporte del Buró</h2><p>Buró de crédito · proceso ${esc(b.fechaProceso)}</p></div><span class="chip">${icono('database')}SIMULADO</span></div>
+    <div class="row between" style="align-items:flex-end">
+      <div><small class="txt-muted">Score crediticio</small><div style="font-size:34px;font-weight:800;line-height:1.1;color:${color}">${b.score}<small style="font-size:14px;color:var(--muted)"> / 1000</small></div></div>
+      <strong>${esc(b.nivelScore || '')}</strong>
+    </div>
+    <div class="progress" style="margin:10px 0 16px"><span style="width:${b.score / 10}%;background:${color}"></span></div>
+    <small class="txt-muted">Semáforo de los últimos 12 meses (actual: ${esc(b.semaforoActual)})</small>
+    <div class="semaforos">${(b.semaforos12m || '').split('').map(c => `<i class="sem-${c}" title="${c}"></i>`).join('')}</div>
+    <div class="facts" style="margin-top:14px">
+      <div class="fact"><small>Deuda total</small><strong>${soles(b.deudaTotal)}</strong></div>
+      <div class="fact"><small>Deuda impaga</small><strong class="${Number(b.deudaImpaga) > 0 ? 'txt-red' : ''}">${soles(b.deudaImpaga)}</strong></div>
+      <div class="fact"><small>Créditos activos</small><strong>${b.creditosActivos}</strong></div>
+      <div class="fact"><small>Días de atraso</small><strong class="${b.diasAtraso ? 'txt-red' : 'txt-green'}">${b.diasAtraso}</strong></div>
+    </div>
+  </section>`;
+}
+
+function htmlSolicitudes(lista) {
+  if (!lista.length) return `<section class="card">${vacio('file-x', 'El cliente no tiene solicitudes', 'La evaluación de riesgo se ejecuta sobre una solicitud de préstamo.')}</section>`;
+  return `<section class="card flush">
+    <div class="card-head"><div><h2>Solicitudes del cliente</h2><p>Selecciona una para ver o ejecutar la evaluación</p></div></div>
+    <div class="table-wrap" style="margin-top:12px"><table class="table">
+      <thead><tr><th>Código</th><th class="num">Monto</th><th>Plazo</th><th class="num">Cuota</th><th>Estado</th><th>Riesgo</th></tr></thead>
+      <tbody>${lista.map(s => `<tr class="clickable ${solicitudSel === s.id ? 'sel' : ''}" data-sol="${s.id}" tabindex="0">
+        <td><strong>${esc(s.codigo)}</strong><span class="cell-sub">${fecha(s.fechaSolicitud)}</span></td>
+        <td class="num">${soles(s.monto)}</td><td>${s.plazoMeses} m</td><td class="num">${soles(s.cuotaEstimada)}</td>
+        <td>${badge(s.estado)}</td><td>${badgeRiesgo(s.nivelRiesgo, s.puntajeRiesgo)}</td></tr>`).join('')}</tbody>
+    </table></div>
+  </section>`;
+}
+
+/* ---------- Evaluación de riesgo ---------- */
+function htmlRegla(r) {
+  const [ic, fondo, color] = REGLA_ESTILO[r.resultado];
+  return `<div class="regla">
+    <span class="ico" style="background:${fondo};color:${color}">${icono(ic)}</span>
+    <div>
+      <strong>${esc(r.codigo)} · ${esc(r.nombre)}</strong>
+      <div class="valor">${esc(r.valorObservado)}</div>
+      <div class="expl" style="color:${color}">${esc(r.explicacion)}</div>
+      <div class="criterio">${esc(r.criterio)}</div>
+    </div>
+    <div class="pts">${r.puntosRiesgo} / ${r.pesoMaximo} pts</div>
+  </div>`;
+}
+
+function htmlEvaluacion(e) {
+  const r = RIESGOS[e.nivelRiesgo];
+  const cumplidas = e.reglas.filter(x => x.cumplida);
+  const noCumplidas = e.reglas.filter(x => !x.cumplida);
+  return `
+    <div class="verdict ${r.css}">
+      <div>
+        <div class="nivel">${e.nivelRiesgo.replace('_', ' ')}</div>
+        <div class="resultado">${esc(e.resultadoEtiqueta)}</div>
+        <small class="txt-muted">Evaluado por ${esc(e.evaluadoPor || '—')} · ${fechaHora(e.fechaEvaluacion)}</small>
+      </div>
+      <div class="score"><b style="color:${r.color}">${e.puntaje}</b><small>puntaje de riesgo / 100</small></div>
+      <div class="meter"><span style="width:${Math.max(e.puntaje, 3)}%;background:${r.color}"></span></div>
+    </div>
+    <div class="facts" style="margin:18px 0">
+      <div class="fact"><small>Cuota estimada</small><strong>${soles(e.cuotaEstimada)}</strong></div>
+      <div class="fact"><small>Capacidad de pago</small><strong>${soles(e.capacidadPago)}</strong></div>
+      <div class="fact"><small>Ratio cuota / ingreso</small><strong>${e.ratioCuotaIngreso}%</strong></div>
+      <div class="fact"><small>Reglas cumplidas</small><strong>${e.reglasCumplidas} de ${e.totalReglas}</strong></div>
+    </div>
+    <h3 style="font-size:14px;margin-bottom:2px" class="txt-green">Reglas cumplidas (${cumplidas.length})</h3>
+    ${cumplidas.length ? cumplidas.map(htmlRegla).join('') : '<p class="txt-muted" style="padding:8px 0">Ninguna regla favorable.</p>'}
+    <h3 style="font-size:14px;margin:14px 0 2px" class="${noCumplidas.length ? 'txt-red' : 'txt-muted'}">Reglas no cumplidas (${noCumplidas.length})</h3>
+    ${noCumplidas.length ? noCumplidas.map(htmlRegla).join('') : '<p class="txt-muted" style="padding:8px 0">Todas las reglas fueron favorables.</p>'}
+    <div class="row" style="margin-top:14px"><span class="chip">${icono('database')}SBS · SIMULADO</span><span class="chip">${icono('database')}Buró · SIMULADO</span></div>
+    <p class="txt-muted" style="font-size:12px;margin-top:10px">${esc(e.aviso)}</p>`;
+}
+
+function htmlFormAnalisis(docsOk) {
+  return `<section class="card">
+    <div class="card-head"><div><h2>Registrar análisis</h2><p>Tu recomendación pasará al comité de crédito</p></div></div>
+    <form id="form-analisis" class="stack" style="gap:14px" novalidate>
+      <div class="opcion-radio" role="radiogroup" aria-label="Recomendación" style="grid-template-columns:minmax(0,1fr);gap:8px">
+        <label${docsOk ? '' : ' style="opacity:.5" title="Primero valida la boleta de pago y el recibo de luz"'}><input type="radio" name="rec" value="RECOMENDAR"${docsOk ? '' : ' disabled'}><span><strong>Recomendar</strong><small>${docsOk ? 'Pasa al comité' : 'Requiere documentos validados'}</small></span></label>
+        <label><input type="radio" name="rec" value="OBSERVAR"><span><strong>Observar</strong><small>Requiere revisión</small></span></label>
+        <label><input type="radio" name="rec" value="NO_RECOMENDAR"><span><strong>No recomendar</strong><small>El comité confirmará</small></span></label>
+      </div>
+      ${docsOk ? '' : `<div class="alert alert-warn">${icono('file-warning')}<span>Para <strong>recomendar</strong> debes validar la boleta de pago y el recibo de luz. Si un documento es incorrecto, recházalo y registra <strong>Observar</strong>.</span></div>`}
+      <div class="field"><label for="observaciones">Observaciones</label>
+        <textarea class="input" id="observaciones" maxlength="1000" placeholder="Fundamenta tu recomendación (mínimo 10 caracteres)"></textarea></div>
+      <div id="errores-analisis"></div>
+      <button class="btn btn-primary" type="submit" id="btn-analisis">${icono('send')}Registrar recomendación</button>
+    </form>
+  </section>`;
+}
+
+/** Resumen para decidir: riesgo, ingresos, obligaciones, documentos y sugerencia del sistema (reglas simples y explicables). */
+function htmlResumenAnalista(d, docsOk) {
+  const s = d.solicitud, ev = d.evaluacion;
+  const sbs = ev && ev.reporteSbs, buro = ev && ev.reporteBuro;
+  const ingreso = Number(s.ingresoDeclarado) || 0;
+  const ratio = ingreso > 0 ? Number(s.cuotaEstimada) / ingreso : null;
+  const deuda = (sbs ? Number(sbs.deudaTotal) : 0) + (buro ? Number(buro.deudaImpaga) : 0);
+  const docs = d.documentos || [];
+  const validados = docs.filter(x => x.estado === 'VALIDADO').length;
+  const rechazados = docs.filter(x => x.estado === 'RECHAZADO').length;
+  const maxAtraso = Math.max(sbs ? sbs.diasAtraso : 0, buro ? buro.diasAtraso : 0);
+
+  const motivos = [];
+  let sug;
+  if (!ev) { sug = ['info', 'activity', 'Sugerencia: ejecuta la evaluación', 'Aún no hay consulta SBS/Buró ni reglas aplicadas.']; }
+  else {
+    if (ev.nivelRiesgo === 'RIESGO_ALTO') motivos.push('riesgo alto según el motor de reglas');
+    if (ratio !== null && ratio > 0.3334) motivos.push(`la cuota es ${Math.round(ratio * 100)}% del ingreso (máximo 33%)`);
+    if (maxAtraso > 30) motivos.push(`tiene ${maxAtraso} días de atraso`);
+    if (sbs && sbs.calificacion !== 'NORMAL') motivos.push('la calificación SBS no es Normal');
+    if (motivos.length) sug = ['danger', 'circle-x', 'Sugerencia: no recomendar', 'Motivos: ' + motivos.join('; ') + '.'];
+    else if (!docsOk) sug = ['warn', 'file-warning', 'Sugerencia: completa la validación de documentos', `Hay ${validados} de 2 documentos validados${rechazados ? ' y ' + rechazados + ' rechazado(s)' : ''}; sin ellos no se puede recomendar.`];
+    else if (ev.nivelRiesgo === 'RIESGO_BAJO') sug = ['success', 'circle-check', 'Sugerencia: recomendar', 'Riesgo bajo, cuota dentro del límite y documentos validados.'];
+    else sug = ['warn', 'message-square-warning', 'Sugerencia: recomendar con observaciones', 'Riesgo medio: fundamenta en las observaciones qué condiciones debe revisar el comité.'];
+  }
+  const sem = (ok, txt) => `<span class="${ok === null ? 'txt-muted' : ok ? 'txt-green' : 'txt-red'}">${txt}</span>`;
+  return `<section class="card" id="resumen-analista">
+    <div class="card-head"><div><h2>Resumen para decidir</h2><p>Indicadores clave de ${esc(s.codigo)}</p></div><span class="badge b-gray sin-punto">Apoyo, no decide</span></div>
+    <div class="facts" style="margin-bottom:14px">
+      <div class="fact"><small>Riesgo</small><strong>${ev ? esc((ev.nivelRiesgo || '').replace('RIESGO_', '')) + ' · ' + ev.puntaje + ' pts' : '—'}</strong></div>
+      <div class="fact"><small>Ingreso declarado</small><strong>${soles(ingreso)}</strong></div>
+      <div class="fact"><small>Cuota / ingreso</small><strong>${ratio === null ? '—' : sem(ratio <= 0.3334, Math.round(ratio * 100) + '%')}</strong></div>
+      <div class="fact"><small>Obligaciones (SBS + Buró)</small><strong>${ev ? soles(deuda) : '—'}</strong></div>
+      <div class="fact"><small>Calificación SBS</small><strong>${sbs ? esc(sbs.calificacionDescripcion || sbs.calificacion) : '—'}</strong></div>
+      <div class="fact"><small>Score Buró</small><strong>${buro ? buro.score : '—'}</strong></div>
+      <div class="fact"><small>Documentos</small><strong>${sem(docsOk, validados + ' de 2 validados')}</strong></div>
+    </div>
+    <div class="alert alert-${sug[0]}" id="sugerencia-sistema">${icono(sug[1])}<span class="grow"><strong>${esc(sug[2])}</strong><br>${esc(sug[3])}</span></div>
+    <details style="margin-top:12px"><summary style="cursor:pointer;font-weight:700;font-size:13px">Antes de recomendar</summary>
+      <ul style="margin:8px 0 0;padding-left:20px;font-size:13px;line-height:1.7">
+        <li>${ev ? '✔' : '✘'} Evaluación de riesgo ejecutada</li>
+        <li>${docsOk ? '✔' : '✘'} Boleta de pago y recibo de servicio validados</li>
+        <li>${ratio !== null && ratio <= 0.3334 ? '✔' : '✘'} Cuota dentro de 1/3 del ingreso</li>
+        <li>${d.declaracionJurada && d.declaracionJurada.aceptada ? '✔' : '✘'} Declaración jurada aceptada</li>
+      </ul></details>
+  </section>`;
+}
+
+async function pintarPanelEvaluacion() {
+  const panel = $('panel-eval');
+  const lateral = $('panel-decision');
+  lateral.innerHTML = '';
+  if (!solicitudSel) {
+    panel.innerHTML = `<section class="card">${vacio('mouse-pointer-click', 'Selecciona una solicitud', 'Elige una solicitud del cliente para ver o ejecutar la evaluación de riesgo.')}</section>`;
+    iconos();
+    return;
+  }
+  panel.innerHTML = '<section class="card loading">Cargando evaluación…</section>';
+  try {
+    const d = await api('/api/solicitudes/' + solicitudSel);
+    const s = d.solicitud;
+    const puedeEvaluar = d.accionesPermitidas.includes('EVALUAR');
+    const puedeAnalizar = d.accionesPermitidas.includes('REGISTRAR_ANALISIS');
+    const puedeVerificar = d.accionesPermitidas.includes('VERIFICAR_DOCUMENTOS');
+    const docsOk = documentosValidados(d.documentos);
+    panel.innerHTML = `
+      ${esDecisionAutomatica(d.decision) ? `<div class="alert ${d.decision.decision === 'APROBADA' ? 'alert-success' : 'alert-danger'}">${icono('bot')}<span><strong>${d.decision.decision === 'APROBADA' ? 'Aprobación automática' : 'Rechazo automático'}.</strong> ${esc(d.decision.justificacion)}</span></div>` : ''}
+      <section class="card">
+        <div class="card-head">
+          <div><h2>Evaluación de riesgo</h2><p>${esc(s.codigo)} · ${soles(s.monto)} a ${s.plazoMeses} meses</p></div>
+          ${badge(s.estado)}
+        </div>
+        ${puedeEvaluar ? `<button class="btn ${d.evaluacion ? 'btn-outline' : 'btn-primary'} btn-block" id="btn-evaluar" style="margin-bottom:16px">
+          ${icono('activity')}${d.evaluacion ? 'Volver a evaluar (consulta SBS + Buró)' : 'Ejecutar evaluación (consulta SBS + Buró)'}</button>` : ''}
+        <div id="errores-eval"></div>
+        ${d.evaluacion ? htmlEvaluacion(d.evaluacion) : vacio('activity', 'Sin evaluación', puedeEvaluar
+          ? 'Ejecuta la evaluación para consultar SBS y Buró y aplicar las reglas del motor de riesgo.'
+          : 'Esta solicitud no tiene evaluación registrada.')}
+      </section>
+      <section class="card">
+        <div class="card-head"><div><h2>Documentos de sustento</h2><p>Verifica ingreso y domicilio antes de recomendar</p></div></div>
+        <div class="facts" style="margin-bottom:12px">
+          <div class="fact"><small>Ingreso declarado</small><strong>${soles(s.ingresoDeclarado)}</strong></div>
+          <div class="fact"><small>Dirección registrada</small><strong>${esc(d.cliente.direccion || 'No registrada')}</strong></div>
+        </div>
+        <div id="documentos"></div>
+      </section>
+      ${d.analisis.length ? `<section class="card"><div class="card-head"><h2>Historial de análisis</h2></div>
+        ${d.analisis.map(a => `<div class="list-item"><span class="ico-box">${icono('clipboard-check')}</span>
+          <span class="grow"><strong>${esc(a.recomendacion.replace('_', ' '))} · ${esc(a.analista)}</strong><small>${esc(a.observaciones)}</small></span>
+          <small class="txt-muted">${fechaHora(a.fecha)}</small></div>`).join('')}</section>` : ''}`;
+    lateral.innerHTML = htmlResumenAnalista(d, docsOk) + (puedeAnalizar ? htmlFormAnalisis(docsOk) : '');
+
+    panelDocumentos('#documentos', d.documentos, {
+      modo: 'analista', solicitudId: s.id, editable: puedeVerificar, alCambiar: () => { pintarPanelEvaluacion(); pintarVerificaciones(); }
+    });
+    if (d.declaracionJurada && d.declaracionJurada.aceptada) {
+      document.getElementById('documentos').insertAdjacentHTML('beforeend',
+        `<button type="button" class="btn btn-outline btn-sm" id="btn-declaracion" style="margin:12px 8px 0 0">${icono('file-signature')}Declaración jurada (PDF)</button>`);
+      document.getElementById('btn-declaracion').addEventListener('click', () => verDeclaracionJurada(s.id));
+      iconos();
+    }
+    const boletaOk = (d.documentos || []).some(x => x.tipo === 'BOLETA_PAGO' && x.estado === 'VALIDADO');
+    if (boletaOk) {
+      document.getElementById('documentos').insertAdjacentHTML('beforeend',
+        `<button type="button" class="btn btn-outline btn-sm" id="btn-constancia" style="margin-top:12px">${icono('file-check')}Constancia de ingresos (PDF)</button>`);
+      document.getElementById('btn-constancia').addEventListener('click', () => verConstanciaIngresos(s.id));
+      iconos();
+    }
+    if (puedeEvaluar) $('btn-evaluar').addEventListener('click', evaluar);
+    if (puedeAnalizar) $('form-analisis').addEventListener('submit', registrarAnalisis);
+    iconos();
+  } catch (err) {
+    mostrarError(panel, err);
+  }
+}
+
+async function evaluar() {
+  const dni = consulta.cliente.dni;
+  try {
+    await conCarga($('btn-evaluar'), 'Consultando SBS y Buró…', () =>
+      api(`/api/evaluaciones/${solicitudSel}?dni=${dni}`, { method: 'POST' }));
+    toast('Evaluación de riesgo registrada', 'ok');
+    await buscar(dni, false);
+  } catch (err) {
+    mostrarError('#errores-eval', err);
+  }
+}
+
+async function registrarAnalisis(e) {
+  e.preventDefault();
+  const rec = document.querySelector('input[name="rec"]:checked');
+  const obs = $('observaciones').value.trim();
+  if (!rec || obs.length < 10) {
+    mostrarError('#errores-analisis', new ApiError(400, { error: 'Selecciona una recomendación y escribe observaciones de al menos 10 caracteres.' }));
+    return;
+  }
+  try {
+    await conCarga($('btn-analisis'), 'Registrando…', () => api(`/api/solicitudes/${solicitudSel}/analisis`, {
+      method: 'POST', body: { recomendacion: rec.value, observaciones: obs }
+    }));
+    toast('Recomendación registrada', 'ok');
+    await buscar(consulta.cliente.dni, false);
+  } catch (err) {
+    mostrarError('#errores-analisis', err);
+  }
+}
+
+async function pintarVerificaciones() {
+  try {
+    const v = await api(`/api/clientes/${consulta.cliente.id}/verificaciones`);
+    $('verificaciones').innerHTML = htmlVerificaciones(v, true);
+    iconos();
+  } catch (err) { mostrarError('#verificaciones', err); }
+}
+
+/* ---------- Búsqueda ---------- */
+async function buscar(dni, elegirAutomatico = true) {
+  const res = $('resultado');
+  if (!/^\d{8}$/.test(dni)) {
+    mostrarError(res, new ApiError(400, { error: 'El DNI debe tener 8 dígitos numéricos.' }));
+    return;
+  }
+  if (elegirAutomatico) res.innerHTML = '<div class="loading">Consultando cliente, SBS y Buró…</div>';
+  try {
+    consulta = await api(`/api/clientes/dni/${dni}/consulta`);
+    const pedida = Number(params().get('solicitud'));
+    if (elegirAutomatico) {
+      const porUrl = consulta.solicitudes.find(s => s.id === pedida);
+      const evaluable = consulta.solicitudes.find(s => EVALUABLES.includes(s.estado));
+      solicitudSel = (porUrl || evaluable || consulta.solicitudes[0] || {}).id || null;
+    }
+    history.replaceState(null, '', `?dni=${dni}${solicitudSel ? '&solicitud=' + solicitudSel : ''}`);
+    res.innerHTML = `
+      <ol class="guia" aria-label="Pasos de la evaluación">
+        <li><b>1</b>Elige la solicitud</li><li><b>2</b>Ejecuta la evaluación</li>
+        <li><b>3</b>Valida los documentos</li><li><b>4</b>Registra tu recomendación</li>
+      </ol>
+      ${htmlCliente(consulta.cliente)}
+      ${htmlSolicitudes(consulta.solicitudes)}
+      <div class="split-wide">
+        <div class="stack">
+          <div class="stack" id="panel-eval"></div>
+          <section class="card"><div class="card-head"><div><h2>Verificaciones</h2><p>Identidad, ingresos y domicilio por separado</p></div>
+            <div class="row" style="gap:8px">
+              <button class="btn btn-outline btn-sm" type="button" id="btn-identidad"><i data-lucide="refresh-cw"></i>Consultar proveedor</button>
+              <button class="btn btn-primary btn-sm" type="button" id="btn-identidad-manual"><i data-lucide="user-check"></i>Verificar manualmente</button>
+            </div></div>
+            <div id="verificaciones"><div class="loading">Cargando…</div></div></section>
+          <div class="two">
+            ${htmlSbs(consulta.sbs, consulta.sbsMensaje)}
+            ${htmlBuro(consulta.buro, consulta.buroMensaje)}
+          </div>
+        </div>
+        <div class="stack" id="panel-decision"></div>
+      </div>`;
+    iconos();
+    pintarVerificaciones();
+    $('btn-identidad-manual').addEventListener('click', async () => {
+      const f = await formularioModal({
+        titulo: 'Verificación manual de identidad', textoConfirmar: 'Registrar verificación',
+        html: `<p class="txt-muted" style="margin-bottom:10px">Compara el <strong>DNI original</strong> del cliente con sus datos
+            (<strong>${esc(consulta.cliente.nombres + ' ' + consulta.cliente.apellidos)}</strong>, DNI ${esc(consulta.cliente.dni)}).
+            Queda registrado como verificación <strong>manual</strong> a tu nombre; no equivale a una consulta a RENIEC.</p>
+          <div class="opcion-radio" role="radiogroup" aria-label="Resultado" style="grid-template-columns: minmax(0, 1fr) minmax(0, 1fr)">
+            <label><input type="radio" name="resultado" value="VERIFICADO"><span><strong>Identidad verificada</strong><small>El documento corresponde</small></span></label>
+            <label><input type="radio" name="resultado" value="RECHAZADO"><span><strong>No se confirma</strong><small>No corresponde o es dudoso</small></span></label>
+          </div>
+          <div class="field" style="margin-top:12px"><label>¿Cómo la verificaste?</label>
+            <textarea class="input" name="observacion" maxlength="250" placeholder="Ej.: se comparó el DNI físico y la foto con el cliente en ventanilla"></textarea></div>`,
+        validar: x => !x.resultado ? 'Selecciona el resultado.' : (x.observacion || '').length < 10 ? 'Describe cómo verificaste la identidad (mínimo 10 caracteres).' : null
+      });
+      if (!f) return;
+      try {
+        await api(`/api/clientes/${consulta.cliente.id}/identidad/manual`, { method: 'PUT', body: { resultado: f.resultado, observacion: f.observacion } });
+        toast('Verificación registrada', 'ok');
+        pintarVerificaciones();
+      } catch (err) { toast(err.message, 'error'); }
+    });
+    $('btn-identidad').addEventListener('click', async e => {
+      try {
+        await conCarga(e.currentTarget, 'Consultando…', () => api(`/api/clientes/${consulta.cliente.id}/identidad/verificar`, { method: 'POST' }));
+        pintarVerificaciones();
+      } catch (err) { toast(err.message, 'error'); }
+    });
+    pintarPanelEvaluacion();
+  } catch (err) {
+    mostrarError(res, err);
+  }
+}
+
+$('form-buscar').addEventListener('submit', e => {
+  e.preventDefault();
+  history.replaceState(null, '', '?');
+  buscar($('dni').value.trim());
+});
+$('resultado').addEventListener('click', e => {
+  const fila = e.target.closest('[data-sol]');
+  if (!fila) return;
+  solicitudSel = Number(fila.dataset.sol);
+  document.querySelectorAll('[data-sol]').forEach(f => f.classList.toggle('sel', f === fila));
+  history.replaceState(null, '', `?dni=${consulta.cliente.dni}&solicitud=${solicitudSel}`);
+  pintarPanelEvaluacion();
+});
+$('resultado').addEventListener('keydown', e => {
+  if (e.key === 'Enter' && e.target.matches('[data-sol]')) e.target.click();
+});
+
+if (usuario && params().get('dni')) {
+  $('dni').value = params().get('dni');
+  buscar(params().get('dni'));
+}
+</script>
+</body>
+</html>

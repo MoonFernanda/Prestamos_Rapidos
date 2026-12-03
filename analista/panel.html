@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Crédito Ágil</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../css/app.css">
+</head>
+<body data-base="../">
+<div class="app">
+  <aside class="sidebar" id="sidebar"></aside>
+  <main class="main">
+    <header class="topbar" id="topbar"></header>
+    <div class="content">
+      <div class="kpis" id="kpis"><div class="loading">Cargando…</div></div>
+      <section class="card flush">
+        <div class="card-head">
+          <div><h2>Solicitudes recibidas</h2><p id="resumen-lista">Ordenadas por fecha de ingreso</p></div>
+          <button class="btn btn-outline btn-sm" id="btn-exportar"><i data-lucide="download"></i>Exportar listado</button>
+        </div>
+        <div class="filters">
+          <div class="input-icon"><i data-lucide="search"></i><input class="input" id="buscar" placeholder="Buscar por código, nombre o DNI" aria-label="Buscar por código, nombre o DNI"></div>
+          <select class="input" id="f-estado" aria-label="Filtrar por estado"><option value="">Todos los estados</option></select>
+          <select class="input" id="f-riesgo" aria-label="Filtrar por nivel de riesgo">
+            <option value="">Todos los riesgos</option><option value="SIN">Sin evaluar</option>
+            <option value="RIESGO_BAJO">Bajo</option><option value="RIESGO_MEDIO">Medio</option><option value="RIESGO_ALTO">Alto</option>
+          </select>
+          <input class="input" type="date" id="f-desde" aria-label="Desde" title="Recibidas desde">
+          <input class="input" type="date" id="f-hasta" aria-label="Hasta" title="Recibidas hasta">
+          <input class="input" type="number" min="0" step="100" id="f-min" placeholder="Monto mín." aria-label="Monto mínimo" style="max-width:130px">
+          <input class="input" type="number" min="0" step="100" id="f-max" placeholder="Monto máx." aria-label="Monto máximo" style="max-width:130px">
+          <button class="btn btn-ghost btn-sm" type="button" id="btn-limpiar"><i data-lucide="x"></i>Limpiar</button>
+        </div>
+        <div id="filtro-error" style="padding:0 16px"></div>
+        <div class="table-wrap">
+          <table class="table">
+            <thead><tr><th>Código</th><th>Solicitante</th><th class="num">Monto</th><th>Plazo</th><th>Recibida</th><th>Estado</th><th>Riesgo</th><th>Acción</th></tr></thead>
+            <tbody id="tbody"><tr><td colspan="8" class="loading">Cargando…</td></tr></tbody>
+          </table>
+        </div>
+        <div class="table-foot"><span id="info"></span><div id="pager"></div></div>
+      </section>
+    </div>
+  </main>
+</div>
+
+<script src="https://unpkg.com/lucide@latest/dist/umd/lucide.min.js"></script>
+<script src="../js/config.js"></script>
+<script src="../js/api.js"></script>
+<script src="../js/ui.js"></script>
+<script>
+const usuario = iniciarPagina({ rol: 'ROLE_ANALISTA', activo: 'panel', titulo: 'Panel de análisis', subtitulo: 'Gestiona y evalúa las solicitudes de crédito recibidas' });
+const $ = id => document.getElementById(id);
+const EVALUABLES = ['PENDIENTE', 'EN_EVALUACION', 'OBSERVADA'];
+let solicitudes = [];
+let pagina = 1;
+
+Object.keys(ESTADOS).slice(0, 8).forEach(e => $('f-estado').insertAdjacentHTML('beforeend', `<option value="${e}">${ESTADOS[e][0]}</option>`));
+
+let resultado = [];   // lo que devuelve el servidor con los filtros aplicados
+
+/** Filtros enviados al backend (FiltroSolicitudes), que los valida con Spring Validator. */
+function parametrosFiltro() {
+  const q = new URLSearchParams();
+  const t = $('buscar').value.trim();
+  if (t) q.set(/^\d{1,8}$/.test(t) ? 'dni' : 'texto', t);
+  if ($('f-estado').value) q.set('estado', $('f-estado').value);
+  if ($('f-riesgo').value) q.set('riesgo', $('f-riesgo').value === 'SIN' ? 'SIN_EVALUAR' : $('f-riesgo').value);
+  if ($('f-desde').value) q.set('desde', $('f-desde').value);
+  if ($('f-hasta').value) q.set('hasta', $('f-hasta').value);
+  if ($('f-min').value) q.set('montoMin', $('f-min').value);
+  if ($('f-max').value) q.set('montoMax', $('f-max').value);
+  return q;
+}
+
+async function aplicarFiltros() {
+  $('filtro-error').innerHTML = '';
+  try {
+    const q = parametrosFiltro();
+    resultado = q.toString() ? await api('/api/solicitudes?' + q) : solicitudes;
+    pagina = 1;
+    pintarTabla();
+  } catch (err) {
+    // 400 DATOS_INVALIDOS: muestra los mensajes de los validadores (p. ej. "desde" > "hasta")
+    mostrarError('#filtro-error', err);
+  }
+}
+
+function filtradas() { return resultado; }
+
+function pintarTabla() {
+  const lista = filtradas();
+  const pag = paginar(lista, pagina, 10);
+  pagina = pag.pagina;
+  $('tbody').innerHTML = pag.items.length ? pag.items.map(s => {
+    const evaluable = EVALUABLES.includes(s.estado);
+    return `<tr>
+      <td><strong>${esc(s.codigo)}</strong></td>
+      <td><strong>${esc(s.clienteNombre)}</strong><span class="cell-sub">DNI ${esc(s.clienteDni)}</span></td>
+      <td class="num"><strong>${soles(s.monto)}</strong></td>
+      <td>${s.plazoMeses} meses</td>
+      <td>${fechaHora(s.fechaSolicitud)}</td>
+      <td>${badge(s.estado)}</td>
+      <td>${badgeRiesgo(s.nivelRiesgo, s.puntajeRiesgo)}</td>
+      <td><a href="cliente.html?dni=${s.clienteDni}&solicitud=${s.id}">${evaluable ? 'Evaluar' : 'Ver detalle'} ${icono('arrow-right')}</a></td>
+    </tr>`;
+  }).join('') : `<tr><td colspan="8">${vacio('inbox', 'Sin solicitudes', 'No hay solicitudes que coincidan con los filtros.')}</td></tr>`;
+  $('info').textContent = `${pag.items.length ? (pag.pagina - 1) * 10 + 1 : 0}–${(pag.pagina - 1) * 10 + pag.items.length} de ${lista.length} solicitudes`;
+  $('pager').innerHTML = htmlPager(pag);
+  iconos();
+}
+
+function pintarKpis() {
+  const cuenta = e => solicitudes.filter(s => e.includes(s.estado)).length;
+  const ultimos7 = solicitudes.filter(s => (Date.now() - aFecha(s.fechaSolicitud)) < 7 * 86400000).length;
+  const antiguas = solicitudes.filter(s => s.estado === 'PENDIENTE' && (Date.now() - aFecha(s.fechaSolicitud)) > 86400000).length;
+  const favorables = cuenta(['RECOMENDADA', 'APROBADA', 'DESEMBOLSADA']);
+  const analizadas = favorables + cuenta(['NO_RECOMENDADA', 'RECHAZADA']);
+  $('kpis').innerHTML = `
+    <div class="kpi"><div class="kpi-label">Solicitudes recibidas</div><div class="kpi-icon tint-teal">${icono('inbox')}</div>
+      <div class="kpi-value">${solicitudes.length}</div><div class="kpi-hint">+${ultimos7} en los últimos 7 días</div></div>
+    <div class="kpi"><div class="kpi-label">Pendientes</div><div class="kpi-icon tint-amber">${icono('clock')}</div>
+      <div class="kpi-value">${cuenta(['PENDIENTE'])}</div><div class="kpi-hint">${antiguas} con antigüedad mayor a 24 h</div></div>
+    <div class="kpi"><div class="kpi-label">En evaluación</div><div class="kpi-icon tint-blue">${icono('scan-search')}</div>
+      <div class="kpi-value">${cuenta(['EN_EVALUACION', 'OBSERVADA'])}</div><div class="kpi-hint">${cuenta(['OBSERVADA'])} observadas</div></div>
+    <div class="kpi"><div class="kpi-label">Recomendadas</div><div class="kpi-icon tint-green">${icono('circle-check')}</div>
+      <div class="kpi-value">${cuenta(['RECOMENDADA'])}</div>
+      <div class="kpi-hint">Tasa de recomendación: ${analizadas ? Math.round(favorables * 1000 / analizadas) / 10 : 0}%</div></div>`;
+  iconos();
+}
+
+let espera;
+['buscar', 'f-min', 'f-max'].forEach(id => $(id).addEventListener('input', () => { clearTimeout(espera); espera = setTimeout(aplicarFiltros, 400); }));
+['f-estado', 'f-riesgo', 'f-desde', 'f-hasta'].forEach(id => $(id).addEventListener('change', aplicarFiltros));
+$('btn-limpiar').addEventListener('click', () => {
+  ['buscar', 'f-estado', 'f-riesgo', 'f-desde', 'f-hasta', 'f-min', 'f-max'].forEach(id => { $(id).value = ''; });
+  aplicarFiltros();
+});
+alPaginar('#pager', n => { pagina = n; pintarTabla(); });
+$('btn-exportar').addEventListener('click', () => descargarCSV('solicitudes.csv', [
+  ['Código', 'Solicitante', 'DNI', 'Monto', 'Plazo', 'Recibida', 'Estado', 'Riesgo', 'Puntaje'],
+  ...filtradas().map(s => [s.codigo, s.clienteNombre, s.clienteDni, s.monto, s.plazoMeses, s.fechaSolicitud, s.estado, s.nivelRiesgo || '', s.puntajeRiesgo ?? ''])
+]));
+
+async function cargar() {
+  try {
+    solicitudes = await api('/api/solicitudes');
+    resultado = solicitudes;
+    $('resumen-lista').textContent = `Mostrando ${solicitudes.length} solicitudes ordenadas por fecha de ingreso`;
+    pintarKpis();
+    pintarTabla();
+  } catch (err) {
+    mostrarError('#kpis', err);
+  }
+}
+
+if (usuario) cargar();
+</script>
+</body>
+</html>
