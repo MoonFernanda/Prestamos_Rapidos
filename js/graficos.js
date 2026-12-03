@@ -26,17 +26,25 @@ const Graficos = (() => {
         <span>${e(it.etiqueta)}</span><strong>${formato(it.valor)}</strong></li>`).join('')}</ul></div>`;
   }
 
-  /** Barras verticales. items: [{etiqueta, valor, color?}] */
+  /** Barras verticales. items: [{etiqueta, valor, color?}]. Con muchas barras se adelgaza el eje y solo se rotulan las relevantes. */
   function barras(items, { titulo = 'Barras', formato = num, alto = 170 } = {}) {
     if (!items.length) return '<p class="txt-muted gr-vacio">Sin datos en el periodo.</p>';
     const max = Math.max(...items.map(i => i.valor), 1);
-    const W = 320, H = alto + 6, base = H - 26, ancho = W / items.length;
+    const n = items.length;
+    const W = n <= 14 ? 320 : Math.min(n * 24, 760), H = alto + 6, base = H - 26, ancho = W / n;
+    const pasoEje = Math.max(1, Math.ceil(n / 8));            // etiquetas del eje: como máximo ~8
+    // Con muchas barras se rotulan primero las más altas, sin que dos etiquetas queden pegadas
+    const hueco = Math.ceil(48 / ancho), rotulos = new Set();
+    if (n > 8) items.map((it, k) => [it.valor, k]).sort((p, q) => q[0] - p[0])
+      .forEach(([v, k]) => { if (v > 0 && ![...rotulos].some(r => Math.abs(r - k) < hueco)) rotulos.add(k); });
     const b = items.map((it, k) => {
       const h = Math.max(it.valor / max * (base - 16), it.valor > 0 ? 2 : 0);
       const x = k * ancho + ancho * .18, w = ancho * .64;
-      return `<g><rect x="${x}" y="${base - h}" width="${w}" height="${h}" rx="4" fill="${it.color || PALETA[0]}"><title>${e(it.etiqueta)}: ${formato(it.valor)}</title></rect>
-        <text x="${x + w / 2}" y="${base - h - 4}" text-anchor="middle" class="gr-val">${formato(it.valor)}</text>
-        <text x="${x + w / 2}" y="${H - 8}" text-anchor="middle" class="gr-eje">${e(it.etiqueta)}</text></g>`;
+      const verValor = n <= 8 || rotulos.has(k);
+      const verEje = k % pasoEje === 0;
+      return `<g><rect x="${x}" y="${base - h}" width="${w}" height="${h}" rx="${n > 14 ? 2 : 4}" fill="${it.color || PALETA[0]}"><title>${e(it.etiqueta)}: ${formato(it.valor)}</title></rect>
+        ${verValor ? `<text x="${k === 0 ? Math.max(x, 2) : x + w / 2}" y="${base - h - 4}" text-anchor="${k === 0 ? 'start' : 'middle'}" class="gr-val">${formato(it.valor)}</text>` : ''}
+        ${verEje ? `<text x="${k === 0 ? Math.max(x, 2) : x + w / 2}" y="${H - 8}" text-anchor="${k === 0 ? 'start' : 'middle'}" class="gr-eje">${e(it.etiqueta)}</text>` : ''}</g>`;
     }).join('');
     const resumen = items.map(i => `${i.etiqueta} ${formato(i.valor)}`).join(', ');
     return `<svg class="gr-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="${e(titulo)}: ${e(resumen)}">
